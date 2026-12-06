@@ -60,18 +60,7 @@ List<Widget> shellActions(BuildContext c) => [
           label: 'You',
           scale: 0.9,
           onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const ModulePage(title: 'You', body: YouBody()))),
-          child: ListenableBuilder(
-            listenable: svc.store,
-            builder: (c, _) {
-              final cs = Theme.of(c).colorScheme;
-              final name = '${svc.store.get(kIdentityId)?.data['name'] ?? ''}'.trim();
-              return CircleAvatar(
-                radius: 15,
-                backgroundColor: cs.primary.withValues(alpha: 0.16),
-                child: Text(name.isEmpty ? '·' : name.characters.first.toUpperCase(), style: TextStyle(fontSize: 13, color: cs.primary, fontWeight: FontWeight.w700)),
-              );
-            },
-          ),
+          child: const ProfileAvatar(radius: 15),
         ),
       ),
     ];

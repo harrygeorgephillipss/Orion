@@ -19,7 +19,7 @@ Title, body, comma-separated tags, pin. Autosaves while typing. Pinned notes sta
 The same editor, but opening the Vault needs biometrics or the device passcode (Face ID / Touch ID on iPhone, fingerprint or face unlock on Android). It stays open for five minutes after its last use. Vault items never appear in global search. If the device has no screen lock, the Vault stays closed and explains why.
 
 ## Journal · `journal`
-One entry per day (`date` = yyyy-MM-dd), an optional mood (can be switched off), a tappable prompt that cycles through English and Hinglish prompts, a free-writing body, milestone, tags and what you were listening to. "Reflect" gives a short reflection plus one question; you can keep it beside the entry. It never rewrites, diagnoses or advises.
+One entry per day (`date` = yyyy-MM-dd), an optional mood (can be switched off), a free-writing body with no preset prompts, milestone, tags and what you were listening to. "Ask Claude" takes your own question; you can keep the reply beside the entry. Your words are never rewritten.
 
 ## Voice Studio · `voice`
 A record button with pause and resume, a live level and a timer; nothing records unless you start it. Recordings are AAC in .m4a at 128 kbps / 44.1 kHz, a format that plays natively on both platforms. "Speak a note" transcribes live with the phone's own speech service and keeps only the text. Each voice note opens to playback, a transcript, "Summary and tasks", "Add to today's journal", tags and project. Recordings sync as encrypted files.
@@ -56,7 +56,7 @@ Pieces are tagged Poem, Story, Lyrics or Script, with word count and read-aloud 
 **Reel beats** splits a piece into timed narration beats, with an adjustable pace and a 30, 60 or 90 second fit check. The **teleprompter** highlights each beat in turn at the chosen speed.
 
 ## SOUND · `track`
-Your own audio library. Import files, play them, use the queue, seek and skip, and tag tracks by title, artist and mood. Tracks sync encrypted, so the library follows you to every device. Streaming services (Spotify, Apple Music) are a later phase. They need developer credentials and their own licence terms.
+Your own audio library. Import files, play them, use the queue, seek and skip, and tag tracks by title, artist and mood. Tracks sync encrypted, so the library follows you to every device. SOUND uses your local files only; there are no streaming services.
 
 ## Claude · `chat`
 "Ask Claude" chat. Conversations are saved and synced, and a switch controls whether your Identity is used. Claude is also built into Journal, Aspirations and Creative Studio. It reaches Claude in one of two ways:

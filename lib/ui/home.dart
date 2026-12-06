@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../core/record.dart';
@@ -117,7 +116,7 @@ class _HomeBodyState extends State<HomeBody> {
           QuietTile(
             leading: const Icon(Icons.menu_book_outlined),
             title: has ? "Continue today's page" : "Write today's page",
-            subtitle: journalPrompts[now.day % journalPrompts.length],
+            subtitle: has ? 'Pick up where you left off' : 'Nothing written yet today',
             onTap: () => _today(c),
           ),
         ]);
@@ -231,7 +230,15 @@ class _HomeBodyState extends State<HomeBody> {
               child: Row(children: [
                 _Capture(key: const Key('capture-note'), icon: Icons.sticky_note_2_outlined, label: 'Note', onTap: () => newNote(c)),
                 _Capture(key: const Key('capture-voice'), icon: Icons.mic_none_rounded, label: 'Voice', onTap: () => goTo(2, segment: 1)),
-                _Capture(key: const Key('capture-photo'), icon: Icons.photo_camera_outlined, label: 'Photo', onTap: () => addVisual(c, ImageSource.camera)),
+                _Capture(
+                  key: const Key('capture-photo'),
+                  icon: Icons.photo_outlined,
+                  label: 'Photo',
+                  onTap: () async {
+                    final src = await pickImageSource(c);
+                    if (src != null && c.mounted) await addVisual(c, src);
+                  },
+                ),
                 _Capture(key: const Key('capture-task'), icon: Icons.add_task, label: 'Task', onTap: () => showTaskSheet(c)),
               ]),
             ),

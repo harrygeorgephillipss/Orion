@@ -1,7 +1,11 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../core/claude.dart';
+import '../core/media.dart';
 import '../core/record.dart';
 import '../core/services.dart';
 import 'library.dart';
@@ -312,6 +316,157 @@ class _ClaudeSheetState extends State<_ClaudeSheet> {
     );
   }
 }
+
+/// Ask Claude about something, in your own words. No preset instruction:
+/// you write what you want; Claude gets your words and the material.
+Future<void> askClaudeAbout(
+  BuildContext c, {
+  required String title,
+  required String material,
+  String hint = 'What would you like Claude to do with this?',
+  List<(String, void Function(String text))> uses = const [],
+}) =>
+    showModalBottomSheet<void>(
+      context: c,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _AskAboutSheet(title: title, material: material, hint: hint, uses: uses),
+    );
+
+class _AskAboutSheet extends StatefulWidget {
+  const _AskAboutSheet({required this.title, required this.material, required this.hint, required this.uses});
+  final String title;
+  final String material;
+  final String hint;
+  final List<(String, void Function(String text))> uses;
+
+  @override
+  State<_AskAboutSheet> createState() => _AskAboutSheetState();
+}
+
+class _AskAboutSheetState extends State<_AskAboutSheet> {
+  final _q = TextEditingController();
+  String? _answer;
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _go() async {
+    final q = _q.text.trim();
+    if (q.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _answer = null;
+      _error = null;
+    });
+    try {
+      final a = await svc.claude.ask(system: Prompts.base, turns: [ChatTurn('user', '$q\n\n---\n${widget.material}')]);
+      if (mounted) setState(() => _answer = a);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: [
+          Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _q,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (_) => _go(),
+            decoration: InputDecoration(hintText: widget.hint),
+          ),
+          const SizedBox(height: 10),
+          Align(alignment: Alignment.centerRight, child: FilledButton(onPressed: _busy ? null : _go, child: const Text('Ask'))),
+          if (_busy) const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator.adaptive())),
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: cs.error))),
+          if (_answer != null) ...[
+            const SizedBox(height: 12),
+            Panel(child: SelectableText(_answer!, style: const TextStyle(fontSize: 16, height: 1.5))),
+            const SizedBox(height: 10),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              OutlinedButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: _answer!));
+                  toast(context, 'Copied.');
+                },
+                child: const Text('Copy'),
+              ),
+              for (final (label, use) in widget.uses)
+                FilledButton(
+                  onPressed: () {
+                    use(_answer!);
+                    Navigator.pop(context);
+                  },
+                  child: Text(label),
+                ),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// The person's own photo if they added one, otherwise their initial.
+class ProfileAvatar extends StatelessWidget {
+  const ProfileAvatar({super.key, this.radius = 15});
+  final double radius;
+
+  static final Set<String> _fetching = {};
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: svc.store,
+        builder: (c, _) {
+          final cs = Theme.of(c).colorScheme;
+          final id = svc.store.get(kIdentityId);
+          final name = '${id?.data['name'] ?? ''}'.trim();
+          final photoId = id?.data['photo'];
+          final v = photoId is String ? svc.store.get(photoId) : null;
+          if (v != null && !v.deleted) {
+            final f = v.media == null ? null : Media.file(v.media!);
+            if (f != null && f.existsSync()) return CircleAvatar(radius: radius, backgroundImage: FileImage(f));
+            if (v.remoteMedia != null && _fetching.add(v.id)) svc.sync.fetchMedia(v);
+          }
+          return CircleAvatar(
+            radius: radius,
+            backgroundColor: cs.primary.withValues(alpha: 0.18),
+            child: Text(
+              name.isEmpty ? '·' : name.characters.first.toUpperCase(),
+              style: TextStyle(fontSize: radius * 0.9, color: cs.primary, fontWeight: FontWeight.w700),
+            ),
+          );
+        },
+      );
+}
+
+/// Take a new picture or choose one you already have.
+Future<ImageSource?> pickImageSource(BuildContext c) => showModalBottomSheet<ImageSource>(
+      context: c,
+      useSafeArea: true,
+      builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+        QuietTile(leading: const Icon(Icons.photo_library_outlined), title: 'Choose a picture', onTap: () => Navigator.pop(ctx, ImageSource.gallery)),
+        QuietTile(leading: const Icon(Icons.photo_camera_outlined), title: 'Take a photo', onTap: () => Navigator.pop(ctx, ImageSource.camera)),
+        const SizedBox(height: 12),
+      ]),
+    );
 
 /// Opens the right screen for any record. Used by lists, search and Home.
 Future<void> openRec(BuildContext c, Rec r) async {

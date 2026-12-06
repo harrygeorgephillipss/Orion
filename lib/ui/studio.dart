@@ -119,26 +119,24 @@ class _CreationEditorState extends State<CreationEditor> {
     super.dispose();
   }
 
-  void _reader(String action) {
+  void _askClaude() {
     if (_body.text.trim().isEmpty) {
-      toast(context, 'Write something for the reader first.');
+      toast(context, 'Write something first.');
       return;
     }
-    final tighten = action == 'Tighten';
-    showClaudeSheet(
+    askClaudeAbout(
       context,
-      title: action,
-      run: () => svc.claude.ask(
-        system: '${Prompts.reader}\n\n${Prompts.actions[action]}',
-        turns: [ChatTurn('user', 'Kind: $_kind\n\n${_body.text}')],
-      ),
-      useLabel: tighten ? 'Use this version (your original stays in history)' : null,
-      onUse: tighten
-          ? (t) {
-              setState(() => _body.text = t);
-              _save(_collect());
-            }
-          : null,
+      title: 'Ask Claude about this piece',
+      material: 'Kind: $_kind\n\n${_body.text}',
+      uses: [
+        (
+          'Use as my text (the original stays in history)',
+          (t) {
+            setState(() => _body.text = t);
+            _save(_collect());
+          }
+        ),
+      ],
     );
   }
 
@@ -177,11 +175,12 @@ class _CreationEditorState extends State<CreationEditor> {
             decoration: const InputDecoration(hintText: 'Start anywhere.', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
           ),
           Text('$words words · ${clock(words / 2.4)} read aloud', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SectionTitle('Second reader'),
-          Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final a in Prompts.actions.keys) OutlinedButton(onPressed: () => _reader(a), child: Text(a == 'Tighten' ? 'Suggest a tighter version' : a)),
-          ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(onPressed: _askClaude, icon: const Icon(Icons.auto_awesome_outlined, size: 18), label: const Text('Ask Claude')),
+          ),
+          const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BeatsPage(text: _body.text))),
             icon: const Icon(Icons.movie_outlined),
@@ -744,39 +743,40 @@ class _VoiceEditorState extends State<VoiceEditor> {
     if (mounted) toast(context, "Attached to today's journal page.");
   }
 
-  void _summary() {
+  Future<void> _addTasks(String t) async {
+    final project = svc.store.get(widget.id)?.project;
+    var n = 0;
+    for (final line in t.split('\n')) {
+      final m = RegExp(r'^\s*[-•*]\s+(.+)$').firstMatch(line);
+      if (m == null) continue;
+      final title = m.group(1)!.trim();
+      await svc.store.create(RecType.task, {
+        'title': title.length > 140 ? title.substring(0, 140) : title,
+        'notes': '',
+        'due': null,
+        'remind': false,
+        'priority': 'normal',
+        'repeat': 'none',
+        'subtasks': <Map<String, dynamic>>[],
+        'project': project,
+        'done': false,
+        'source': {'from': widget.id, 'by': 'claude'},
+      });
+      n++;
+    }
+    if (mounted) toast(context, n == 0 ? 'No lines starting with "-" to add.' : 'Added $n ${n == 1 ? 'task' : 'tasks'}.');
+  }
+
+  void _askClaude() {
     if (_text.text.trim().isEmpty) {
       toast(context, 'Add a transcript first.');
       return;
     }
-    final project = svc.store.get(widget.id)?.project;
-    showClaudeSheet(
+    askClaudeAbout(
       context,
-      title: 'Summary and tasks',
-      run: () => svc.claude.ask(system: Prompts.voiceSummary, turns: [ChatTurn('user', _text.text)], maxTokens: 400),
-      useLabel: 'Add the tasks to Planner',
-      onUse: (t) async {
-        var n = 0;
-        for (final line in t.split('\n')) {
-          final m = RegExp(r'^\s*-\s+(.+)$').firstMatch(line);
-          if (m == null) continue;
-          final title = m.group(1)!.trim();
-          await svc.store.create(RecType.task, {
-            'title': title.length > 140 ? title.substring(0, 140) : title,
-            'notes': '',
-            'due': null,
-            'remind': false,
-            'priority': 'normal',
-            'repeat': 'none',
-            'subtasks': <Map<String, dynamic>>[],
-            'project': project,
-            'done': false,
-            'source': {'from': widget.id, 'by': 'claude'},
-          });
-          n++;
-        }
-        if (mounted) toast(context, n == 0 ? 'No tasks found.' : 'Added $n ${n == 1 ? 'task' : 'tasks'}.');
-      },
+      title: 'Ask Claude about this voice note',
+      material: _text.text,
+      uses: [('Add lines starting with "-" as tasks', _addTasks)],
     );
   }
 
@@ -849,7 +849,7 @@ class _VoiceEditorState extends State<VoiceEditor> {
             ),
           ),
           Wrap(spacing: 10, runSpacing: 10, children: [
-            OutlinedButton.icon(onPressed: _summary, icon: const Icon(Icons.auto_awesome_outlined, size: 18), label: const Text('Summary and tasks')),
+            OutlinedButton.icon(onPressed: _askClaude, icon: const Icon(Icons.auto_awesome_outlined, size: 18), label: const Text('Ask Claude')),
             OutlinedButton.icon(onPressed: _addToJournal, icon: const Icon(Icons.menu_book_outlined, size: 18), label: const Text("Add to today's journal")),
           ]),
           MetaFields(controller: _meta, onChanged: _changed),
@@ -966,16 +966,7 @@ class SoundPlayer extends ChangeNotifier {
   }
 }
 
-List<(String, String)> musicLinks(Rec r) {
-  final q = Uri.encodeComponent([r.title, '${r.data['artist'] ?? ''}'].where((x) => x.trim().isNotEmpty).join(' '));
-  return [
-    ('Spotify', 'https://open.spotify.com/search/$q'),
-    ('Apple Music', 'https://music.apple.com/search?term=$q'),
-    ('YouTube Music', 'https://music.youtube.com/search?q=$q'),
-  ];
-}
-
-const _soundSegments = ['Tracks', 'Artists', 'Albums', 'Playlists', 'Favorites', 'Recent', 'Connect'];
+const _soundSegments = ['Tracks', 'Artists', 'Albums', 'Playlists', 'Favorites', 'Recent'];
 
 class SoundBody extends StatefulWidget {
   const SoundBody({super.key});
@@ -1143,32 +1134,9 @@ class _SoundBodyState extends State<SoundBody> {
               onPressed: _p.cycleRepeat,
             ),
           ]),
-          Wrap(alignment: WrapAlignment.center, spacing: 4, children: [
-            for (final (label, url) in musicLinks(now)) TextButton(onPressed: () => openExternal(c, url), child: Text(label)),
-          ]),
         ]),
       ),
     );
-  }
-
-  List<Widget> _connect(BuildContext c) {
-    final cs = Theme.of(c).colorScheme;
-    const rows = [
-      ('Local library', 'Connected: the audio files you add here, synced between your devices.'),
-      ('Spotify', 'Not connected. Needs a Spotify developer app (client ID and redirect address) for official sign-in.'),
-      ('Apple Music', 'Not connected. Needs MusicKit access from an Apple Developer account.'),
-      ('YouTube Music', 'No public playback API. EIDOS opens tracks there with links.'),
-    ];
-    return [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-        child: Text(
-          'SOUND only uses official integrations and never bypasses DRM or subscriptions. Listening history comes from what you play here; nothing is invented.',
-          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5, height: 1.4),
-        ),
-      ),
-      for (final (name, text) in rows) QuietTile(leading: const Icon(Icons.album_outlined), title: name, subtitle: text),
-    ];
   }
 
   @override
@@ -1191,8 +1159,7 @@ class _SoundBodyState extends State<SoundBody> {
               }),
             ),
           ),
-          if (seg != 'Connect')
-            ActionRow(children: [
+          ActionRow(children: [
               FilledButton.icon(onPressed: _import, icon: const Icon(Icons.add, size: 20), label: const Text('Add music')),
               if (seg == 'Playlists') ...[
                 OutlinedButton(
@@ -1250,14 +1217,12 @@ class _SoundBodyState extends State<SoundBody> {
               ..sort((a, b) => (b.data['lastPlayed'] as num).compareTo(a.data['lastPlayed'] as num));
             if (l.isEmpty) children.add(const EmptyHint(icon: Icons.history, title: 'Nothing played yet', text: 'What you play here shows up here.'));
             children.addAll(l.take(40).map((t) => _trackRow(t, l)));
-          case 'Connect':
-            children.addAll(_connect(c));
           default:
             if (tracks.isEmpty) {
               children.add(const EmptyHint(
                 icon: Icons.album_outlined,
                 title: 'SOUND',
-                text: 'Add your own audio files to build a library that follows you to every device. Name files "Artist - Title" to fill in the artist.',
+                text: 'Your own music files, on this phone and synced to your other devices. Name files "Artist - Title" to fill in the artist.',
               ));
             }
             children.addAll(tracks.map((t) => _trackRow(t, tracks)));
@@ -1314,9 +1279,6 @@ class _TrackSheetState extends State<_TrackSheet> {
           '${((r.data['plays'] as num?) ?? 0).toInt()} plays${r.data['lastPlayed'] is num ? ' · last ${fmtWhen(DateTime.fromMillisecondsSinceEpoch((r.data['lastPlayed'] as num).toInt()))}' : ''}',
           style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
         ),
-        Wrap(spacing: 4, children: [
-          for (final (label, url) in musicLinks(r)) TextButton(onPressed: () => openExternal(context, url), child: Text('Open in $label')),
-        ]),
         const SizedBox(height: 8),
         Row(children: [
           TextButton(

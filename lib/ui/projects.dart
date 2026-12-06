@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../core/claude.dart';
 import '../core/record.dart';
 import 'common.dart';
 import 'library.dart';
@@ -544,23 +543,24 @@ class TodayBody extends StatelessWidget {
       return '- ${h.displayTitle}: $n of 7 days';
     }).join('\n');
     final pages = svc.store.list(RecType.journal).where((j) => (DateTime.tryParse('${j.data['date']}') ?? DateTime(2000)).isAfter(since)).length;
-    await showClaudeSheet(
+    await askClaudeAbout(
       c,
-      title: 'Weekly review',
-      run: () => svc.claude.ask(
-        system: Prompts.weeklyReview,
-        turns: [ChatTurn('user', 'DONE THIS WEEK:\n$done\nOPEN:\n$open\nPROJECTS:\n$projects\nHABITS:\n$habits\nJOURNAL PAGES THIS WEEK: $pages')],
-        maxTokens: 500,
-      ),
-      useLabel: 'Save to Vault',
-      onUse: (t) => svc.store.create(RecType.note, {
+      title: 'Ask Claude about your week',
+      hint: 'For example: what did I get done, and what should I keep for next week?',
+      material: 'DONE THIS WEEK:\n$done\nOPEN:\n$open\nPROJECTS:\n$projects\nHABITS:\n$habits\nJOURNAL PAGES THIS WEEK: $pages',
+      uses: [
+        (
+          'Save to Vault',
+          (t) => svc.store.create(RecType.note, {
         'title': 'Weekly review · ${fmtDay(DateTime.now())}',
         'body': t,
         'tags': ['review'],
         'collection': 'Reviews',
-        'pinned': false,
-        'favorite': false,
-      }),
+            'pinned': false,
+            'favorite': false,
+          }),
+        ),
+      ],
     );
   }
 
@@ -578,7 +578,7 @@ class TodayBody extends StatelessWidget {
       return ListView(padding: const EdgeInsets.only(bottom: 40), children: [
         ActionRow(children: [
           FilledButton.icon(onPressed: () => showTaskSheet(c), icon: const Icon(Icons.add, size: 20), label: const Text('Task')),
-          OutlinedButton(onPressed: () => _weekly(c), child: const Text('Weekly review')),
+          OutlinedButton(onPressed: () => _weekly(c), child: const Text('Ask about my week')),
         ]),
         if (overdue.isNotEmpty) ...[const QuietHeader('Overdue'), for (final r in overdue) TaskTile(rec: r)],
         if (today.isNotEmpty) ...[const QuietHeader('Today'), for (final r in today) TaskTile(rec: r)],

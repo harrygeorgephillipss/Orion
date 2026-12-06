@@ -91,13 +91,18 @@ class ClaudeService {
     return 'About the person you are helping (shared by them; never assume beyond this):\n${lines.join('\n')}';
   }
 
+  /// The person's own standing instructions for Claude (empty unless they write some).
+  String get instructions => '${store.get(kSettingsId)?.data['instructions'] ?? ''}'.trim();
+
   Future<String> ask({
     required String system,
     required List<ChatTurn> turns,
     int maxTokens = 900,
     bool withIdentity = true,
+    bool withInstructions = true,
   }) async {
-    final sys = [system, if (withIdentity) identityContext()].where((s) => s.trim().isNotEmpty).join('\n\n');
+    final own = withInstructions && instructions.isNotEmpty ? 'The owner\'s own instructions for you:\n$instructions' : '';
+    final sys = [system, own, if (withIdentity) identityContext()].where((s) => s.trim().isNotEmpty).join('\n\n');
     final msgs = turns.map((t) => t.toJson()).toList();
     final m = mode;
 
@@ -147,49 +152,15 @@ class ClaudeService {
   }
 }
 
-/// Prompts shared by the writing modules.
+/// The only standing instructions EIDOS gives Claude are about where it is
+/// and what it may see. What to do is always written by the person: in each
+/// request, and in their own optional instructions (Intelligence › Your
+/// instructions), which start empty.
 class Prompts {
-  static const reader =
-      'You are the honest second reader for a young writer from Kerala, India, who writes poems, diary pages '
-      'and stories in English and Hinglish (Hindi in Roman script). Be specific and kind, never flattering.';
+  static const base =
+      'You are Claude inside EIDOS, the private personal app of its owner. Use the EIDOS context given when it helps, '
+      'and never invent facts about the owner. Reply in the language the owner uses.';
 
-  static const actions = <String, String>{
-    'Honest read':
-        'Reply in plain text, under 130 words, in three labelled parts. What lands: quote the strongest line and say why. '
-            'What is weak: one or two specific problems. Try tonight: one concrete five-minute edit.',
-    'Rhymes':
-        'Give rhymes for the final word of the piece. Plain text, three lines. English: 8 rhymes or near-rhymes. '
-            'Hinglish: 8 Hindi or Urdu words in Roman script. Try: one new line in the piece\'s mood ending with one of them.',
-    'Tighten':
-        'Tighten the piece. Keep the voice, the English/Hinglish mix, the line breaks and the meaning. Cut filler and '
-            'sharpen weak images. Return only the revised piece.',
-    'Recitation notes':
-        'The writer will perform this at an open mic. Give plain-text performance notes, under 140 words: where to pause, '
-            'which words to lean on, pace, one opening and one closing tip.',
-    'Teaser':
-        'The writer turns pages into narrated Instagram Reels. Reply with three lines. Teaser: the single line most likely '
-            'to stop someone scrolling, quoted exactly. Caption: under 25 words. Tags: 6 hashtags.',
-  };
-
-  static const journalReflect =
-      'Read this journal entry. In under 90 words, reflect back one thing you notice (without diagnosing, labelling or '
-      'advising), then ask one gentle question that could help tomorrow\'s entry. Plain text.';
-
-  static const chat =
-      'You are Claude inside EIDOS, the private personal operating system of its owner. Be warm, direct and concise. '
-      'Plain text, no markdown headings. Use the EIDOS context provided when it helps, mention the item titles you used, '
-      'and never invent facts about the owner. Do not diagnose or label. Reply in the language the owner uses.';
-
-  static const voiceSummary =
-      'Summarise this voice note in two sentences, then list any concrete tasks the speaker says they need to do as '
-      'lines starting with "- ". Plain text.';
-
-  static const weeklyReview =
-      'Write a short, kind weekly review in plain text, under 170 words: what got done, what is still open, one or two '
-      'suggestions for next week that are realistic and not crammed. Do not invent deadlines or commitments.';
-
-
-  static const milestones =
-      'Break this aspiration into 5 concrete milestones a student could start this month. Return exactly 5 lines, '
-      'one milestone per line, no numbering, no extra text.';
+  /// For replies that are read aloud.
+  static const spoken = 'Your reply will be read aloud: answer in plain sentences, with no lists, headings or markdown.';
 }

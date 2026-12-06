@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 
-import '../core/claude.dart';
 import '../core/media.dart';
 import '../core/record.dart';
 import 'common.dart';
@@ -194,6 +193,7 @@ class _NoteEditorState extends State<NoteEditor> {
             style: const TextStyle(fontSize: 17, height: 1.55),
             decoration: const InputDecoration(hintText: 'Start anywhere.', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
           ),
+          if (!vault) ...[const SizedBox(height: 8), NotePictures(noteId: widget.id)],
           if (vault) ...[
             const SizedBox(height: 12),
             TextField(
@@ -279,18 +279,6 @@ class _VaultGateState extends State<VaultGate> {
 
 const _moods = <String>['Heavy', 'Low', 'Okay', 'Good', 'Bright'];
 
-const journalPrompts = <String>[
-  'Write about a city you left before you were ready.',
-  'The sound of rain on a school roof. Describe it without the word rain.',
-  'Ek line jo tum kabhi bol nahi paaye. Write it now.',
-  'Play the last song you listened to. What would it say back to you?',
-  'A train window, two states, one thought you kept the whole journey.',
-  'Something you quit. Write it a thank-you note.',
-  'What does home sound like, when you have had more than one?',
-  'A promise you made to yourself and quietly kept.',
-  'Finish this: "Kuch baatein unsaid hi achhi lagti hain, jaise…"',
-  'Describe tonight\'s sky to someone who cannot see it.',
-];
 
 class JournalBody extends StatelessWidget {
   const JournalBody({super.key});
@@ -351,7 +339,6 @@ class _JournalEditorState extends State<JournalEditor> {
   String _prompt = '';
   bool _milestone = false;
   Timer? _debounce;
-  int _p = DateTime.now().day % journalPrompts.length;
 
   @override
   void initState() {
@@ -435,20 +422,6 @@ class _JournalEditorState extends State<JournalEditor> {
             ),
             const SizedBox(height: 14),
           ],
-          Panel(
-            onTap: () {
-              setState(() {
-                _prompt = journalPrompts[_p];
-                _p = (_p + 1) % journalPrompts.length;
-              });
-              _changed();
-            },
-            child: Row(children: [
-              Icon(Icons.auto_awesome_outlined, color: cs.primary),
-              const SizedBox(width: 12),
-              Expanded(child: Text(_prompt.isEmpty ? 'Tap for a prompt' : _prompt, style: const TextStyle(fontSize: 16, height: 1.4))),
-            ]),
-          ),
           TextField(
             controller: _body,
             onChanged: (_) => _changed(),
@@ -467,16 +440,15 @@ class _JournalEditorState extends State<JournalEditor> {
                   toast(context, 'Write a little first.');
                   return;
                 }
-                showClaudeSheet(
+                askClaudeAbout(
                   context,
-                  title: 'Claude reflects',
-                  run: () => svc.claude.ask(system: Prompts.journalReflect, turns: [ChatTurn('user', _body.text)], maxTokens: 400),
-                  useLabel: 'Keep this beside my entry',
-                  onUse: _keepReflection,
+                  title: 'Ask Claude about this page',
+                  material: _body.text,
+                  uses: [('Keep beside my entry (your words stay unchanged)', _keepReflection)],
                 );
               },
               icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: const Text('Reflect'),
+              label: const Text('Ask Claude'),
             ),
           ),
           StoreBuilder(builder: (c) {
@@ -539,20 +511,82 @@ Future<void> addVisual(BuildContext c, ImageSource src, {bool video = false}) as
   }
 }
 
+/// Picks or takes one picture and stores it as a hidden Visual record that
+/// belongs to [owner] (a note, or the identity's profile photo).
+Future<Rec?> addPicture(BuildContext c, {required String owner, ImageSource? source}) async {
+  final src = source ?? await pickImageSource(c);
+  if (src == null) return null;
+  try {
+    final x = await ImagePicker().pickImage(source: src, imageQuality: 88, maxWidth: 2400);
+    if (x == null) return null;
+    final name = await Media.adopt(x.path);
+    return await svc.store.create(
+      RecType.visual,
+      {'caption': '', 'kind': 'photo', 'ext': Media.extOf(name), 'date': dayKey(DateTime.now()), 'attachedTo': owner},
+      media: name,
+    );
+  } catch (_) {
+    if (c.mounted) toast(c, 'Could not add the picture. Check EIDOS permissions in Settings.');
+    return null;
+  }
+}
+
+/// The pictures in a note, with "Add picture" (choose one or take one).
+class NotePictures extends StatelessWidget {
+  const NotePictures({super.key, required this.noteId});
+  final String noteId;
+
+  Future<void> _add(BuildContext c) async {
+    final v = await addPicture(c, owner: noteId);
+    final n = svc.store.get(noteId);
+    if (v == null || n == null) return;
+    await svc.store.patch(noteId, {'images': [...((n.data['images'] as List?) ?? const []).map((e) => '$e'), v.id]}, reason: 'attach');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return StoreBuilder(builder: (c) {
+      final ids = ((svc.store.get(noteId)?.data['images'] as List?) ?? const []).map((e) => '$e');
+      final pics = [for (final id in ids) if (svc.store.get(id) case final v? when !v.deleted) v];
+      return SizedBox(
+        height: 92,
+        child: ListView(scrollDirection: Axis.horizontal, children: [
+          for (final v in pics) Padding(padding: const EdgeInsets.only(right: 8), child: SizedBox(width: 92, child: _Thumb(rec: v))),
+          Pressable(
+            label: 'Add picture',
+            onTap: () => _add(c),
+            child: Container(
+              width: 92,
+              decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(10)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(Icons.add_photo_alternate_outlined, color: cs.primary),
+                const SizedBox(height: 6),
+                Text('Picture', style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+              ]),
+            ),
+          ),
+        ]),
+      );
+    });
+  }
+}
+
 class VisualBody extends StatelessWidget {
   const VisualBody({super.key});
 
   @override
   Widget build(BuildContext context) {
     return StoreBuilder(builder: (c) {
-      final list = svc.store.list(RecType.visual)..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final list = svc.store.list(RecType.visual).where((r) => r.data['attachedTo'] == null).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       final w = MediaQuery.of(c).size.width;
       final cols = w > 900 ? 5 : (w > 600 ? 4 : 3);
       return CustomScrollView(slivers: [
         SliverToBoxAdapter(
           child: ActionRow(children: [
-            FilledButton.icon(onPressed: () => addVisual(c, ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: const Text('Photo')),
-            OutlinedButton.icon(onPressed: () => addVisual(c, ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: const Text('From library')),
+            FilledButton.icon(onPressed: () => addVisual(c, ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined), label: const Text('Choose a picture')),
+            OutlinedButton.icon(onPressed: () => addVisual(c, ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined), label: const Text('Take a photo')),
             OutlinedButton.icon(onPressed: () => addVisual(c, ImageSource.camera, video: true), icon: const Icon(Icons.videocam_outlined), label: const Text('Video')),
           ]),
         ),
@@ -592,10 +626,7 @@ class _Thumb extends StatelessWidget {
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(onTap: () => openRec(context, rec), child: SizedBox.expand(child: inner)),
-      ),
+      child: Pressable(scale: 0.96, label: rec.displayTitle, onTap: () => openRec(context, rec), child: SizedBox.expand(child: inner)),
     );
   }
 }

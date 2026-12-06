@@ -12,7 +12,7 @@ Status words:
 
 | Brief item | App (Android + iOS) | Web edition | Notes |
 |---|---|---|---|
-| Minimal UI: no ripples, boxes or selection pills; smooth motion | Built | Built | Selection is a colour change and a dot. Motion is transform and opacity only, one ease (`kEase`). |
+| Minimal UI: no ripples, boxes or selection pills; smooth motion | Built | Built | Selection is the accent colour plus a dot. Motion is transform and opacity only, one ease (`kEase`). |
 | HOME: greeting, date and time, priorities, upcoming, recent notes and recordings, projects, journal and music shortcuts, AI status, quick capture | Built | Built | Customize Home: show, hide and reorder widgets. |
 | VAULT: notes, files, links, collections, tags, favorites, pinning, recently opened, version history, originals kept | Built | Built | Files keep the original bytes; the app can save a copy back out. PDF preview inside the app: Next. |
 | VAULT: Markdown | Next | Built (preview) | The app stores Markdown as plain text. |
@@ -23,11 +23,13 @@ Status words:
 | PLANNER: tasks, subtasks, priorities, deadlines, reminders, repeating tasks, habits, calendar, daily view, weekly review | Built | Built | Claude never schedules on its own: tasks it adds have no reminder, and a date only when the item states one. |
 | CREATIVE STUDIO: poetry, stories, scripts, open mic, recitation, performance notes, versions, originals intact | Built | Built | "Suggest a tighter version" only replaces text after you tap Use; the original stays in history. |
 | PROJECTS: ORION, FIREX, Auralis with goals, milestones, tasks, inventory, resources, notes, related projects | Built | Built | ORION and Aura kept distinct; FIREX archived and separate; water sensor, IR and ultrasonic left out; ESP32 noted as future. |
-| SOUND: library, artists, albums, playlists, favorites, recent, play controls, shuffle, repeat, external links | Built | Built | Listening history comes only from what is played in EIDOS. |
-| SOUND: Spotify, Apple Music, YouTube Music | Needs access | Needs access | Official APIs need developer credentials (Spotify app, MusicKit key). YouTube Music has no public playback API. No DRM bypass. |
+| SOUND: local files only: library, artists, albums, playlists, favorites, recent, play controls, shuffle, repeat | Built | Built | Streaming services removed at Harry's request (7 Dec 2026). Listening history comes only from what is played in EIDOS. |
 | CLAUDE organizer pipeline: capture, save, queue, permission check, Claude, validation, update, activity log with undo | Built | Built | Runs on the device: synced data is end-to-end encrypted, so the server cannot read it. Retries with backoff, waits offline, never runs on items open in an editor. |
 | Permission modes: Read, Suggest, Automatic (default), Execute | Built | Built | Delete, overwrite, share, send and security changes always ask. |
 | Intelligence screen: status, suggestions, chat with retrieval, activity log | Built | Built | |
+| Talk with Claude (voice conversation) | Built | Built (where the Claude app offers dictation and read-aloud) | Phone speech-to-text, Claude, phone text-to-speech. Anthropic publishes no speech model API, so this is the same pipeline Claude's own voice mode describes. English, Hindi, Malayalam. |
+| No preset prompts | Built | Built | Journal prompts and preset Claude actions removed. "Ask Claude" takes your own words; your standing instructions start empty. |
+| Pictures in notes; profile photo | Built | Built | Choose a picture or take one. |
 | IDENTITY dossier with per-section Claude switches | Built | Built | Birth, family, schools and other names start empty for Harry to fill in. Nothing is inferred. |
 | Restricted wellbeing section | Built | Built | App: behind biometrics. Web: encrypted with the Private passphrase. Never in search, never organized, used in a chat only when switched on there. |
 | CLOUD: local-first, user-owned, encrypted sync, version history, conflicts, recovery | Built (0.1) | Claude account storage | |

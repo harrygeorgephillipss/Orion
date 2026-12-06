@@ -19,10 +19,54 @@ import 'minimal.dart';
 import 'plan.dart';
 import 'shell.dart';
 import 'vault.dart';
+import 'voice_chat.dart';
 
 const kAppVersion = '0.2.0';
 
 // ============================================================ Ask Claude
+
+/// What Claude sees from EIDOS for this message: matching items (never
+/// Private, Identity or Wellbeing), active projects and open tasks. Journal
+/// and Wellbeing only when switched on for this conversation.
+String eidosContext(String q, {bool journal = false, bool wellbeing = false}) {
+  final now = DateTime.now();
+  final words = q.split(RegExp(r'\s+')).where((w) => w.length > 3).join(' ');
+  final hits = <Rec>[];
+  final seen = <String>{};
+  for (final w in words.split(' ')) {
+    if (w.isEmpty) continue;
+    for (final h in svc.store.search(w)) {
+      if (h.rec.type == RecType.chat || (!journal && h.rec.type == RecType.journal) || !seen.add(h.rec.id)) continue;
+      hits.add(h.rec);
+      if (hits.length >= 6) break;
+    }
+    if (hits.length >= 6) break;
+  }
+  String clip(String s, int n) => s.length > n ? '${s.substring(0, n)}…' : s;
+  final projects = svc.store
+      .list(RecType.project)
+      .where((p) => const {'active', 'idea'}.contains(p.data['status']))
+      .map((p) => '- ${p.displayTitle} (${p.data['status']}, ${(progressOf(p) * 100).round()}% of milestones): ${clip('${p.data['description'] ?? ''}', 200)}')
+      .join('\n');
+  final open = svc.store.list(RecType.task).where((t) => t.data['done'] != true).take(12).map((t) {
+    final d = taskDue(t);
+    return '- ${t.displayTitle}${d == null ? '' : ' (due ${dayKey(d)})'}';
+  }).join('\n');
+  final b = StringBuffer()
+    ..writeln('EIDOS CONTEXT (today ${dayKey(now)})')
+    ..writeln('PROJECTS:\n$projects')
+    ..writeln('OPEN TASKS:\n$open')
+    ..writeln('RELEVANT ITEMS:')
+    ..writeln(hits.map((r) => '[${RecType.label(r.type)}] ${r.displayTitle}: ${clip(r.searchText.replaceAll(RegExp(r'\s+'), ' '), 500)}').join('\n'));
+  if (wellbeing && svc.lock.vaultOpen) {
+    final w = svc.store.get(kWellbeingId);
+    final text = '${w?.data['body'] ?? ''}'.trim();
+    if (text.isNotEmpty) {
+      b.writeln('WELLBEING NOTES (shared by the owner for this conversation only; do not diagnose, label or infer beyond them):\n${clip(text, 1500)}');
+    }
+  }
+  return b.toString();
+}
 
 class AskPage extends StatefulWidget {
   const AskPage({super.key, this.chatId});
@@ -94,7 +138,7 @@ class _AskPageState extends State<AskPage> {
     await _persist();
     try {
       final reply = await svc.claude.ask(
-        system: '${Prompts.chat}\n\n${_context(t)}',
+        system: '${Prompts.base}\n\n${eidosContext(t, journal: _withJournal, wellbeing: _withWellbeing)}',
         turns: _turns.map((m) => ChatTurn('${m['role']}', '${m['text']}')).toList(),
         withIdentity: _withIdentity,
       );
@@ -105,49 +149,6 @@ class _AskPageState extends State<AskPage> {
     }
     if (mounted) setState(() => _busy = false);
     _toEnd();
-  }
-
-  /// What Claude sees from EIDOS for this message: matching items (never
-  /// Private, Identity or Wellbeing), active projects and open tasks. Journal
-  /// and Wellbeing only when switched on for this conversation.
-  String _context(String q) {
-    final now = DateTime.now();
-    final words = q.split(RegExp(r'\s+')).where((w) => w.length > 3).join(' ');
-    final hits = <Rec>[];
-    final seen = <String>{};
-    for (final w in words.split(' ')) {
-      if (w.isEmpty) continue;
-      for (final h in svc.store.search(w)) {
-        if (h.rec.type == RecType.chat || (!_withJournal && h.rec.type == RecType.journal) || !seen.add(h.rec.id)) continue;
-        hits.add(h.rec);
-        if (hits.length >= 6) break;
-      }
-      if (hits.length >= 6) break;
-    }
-    String clip(String s, int n) => s.length > n ? '${s.substring(0, n)}…' : s;
-    final projects = svc.store
-        .list(RecType.project)
-        .where((p) => const {'active', 'idea'}.contains(p.data['status']))
-        .map((p) => '- ${p.displayTitle} (${p.data['status']}, ${(progressOf(p) * 100).round()}% of milestones): ${clip('${p.data['description'] ?? ''}', 200)}')
-        .join('\n');
-    final open = svc.store.list(RecType.task).where((t) => t.data['done'] != true).take(12).map((t) {
-      final d = taskDue(t);
-      return '- ${t.displayTitle}${d == null ? '' : ' (due ${dayKey(d)})'}';
-    }).join('\n');
-    final b = StringBuffer()
-      ..writeln('EIDOS CONTEXT (today ${dayKey(now)})')
-      ..writeln('PROJECTS:\n$projects')
-      ..writeln('OPEN TASKS:\n$open')
-      ..writeln('RELEVANT ITEMS:')
-      ..writeln(hits.map((r) => '[${RecType.label(r.type)}] ${r.displayTitle}: ${clip(r.searchText.replaceAll(RegExp(r'\s+'), ' '), 500)}').join('\n'));
-    if (_withWellbeing && svc.lock.vaultOpen) {
-      final w = svc.store.get(kWellbeingId);
-      final text = '${w?.data['body'] ?? ''}'.trim();
-      if (text.isNotEmpty) {
-        b.writeln('WELLBEING NOTES (shared by the owner for this conversation only; do not diagnose, label or infer beyond them):\n${clip(text, 1500)}');
-      }
-    }
-    return b.toString();
   }
 
   Future<void> _toggleWellbeing(bool v) async {
@@ -201,6 +202,11 @@ class _AskPageState extends State<AskPage> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Claude'), actions: [
+        IconButton(
+          tooltip: 'Talk instead',
+          icon: const Icon(Icons.mic_none_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VoiceChatPage())),
+        ),
         IconButton(tooltip: 'Conversations', icon: Icon(isCupertino(context) ? CupertinoIcons.chat_bubble_2 : Icons.forum_outlined), onPressed: _pickConversation),
       ]),
       body: SafeArea(
@@ -345,6 +351,21 @@ class _IdentityPageState extends State<IdentityPage> {
     super.dispose();
   }
 
+  /// Your photo: choose one you have or take one. The previous photo goes to trash.
+  Future<void> _changePhoto() async {
+    final v = await addPicture(context, owner: kIdentityId);
+    if (v == null) return;
+    final cur = svc.store.get(kIdentityId);
+    final old = cur?.data['photo'];
+    if (cur == null) {
+      await svc.store.create(RecType.identity, {'photo': v.id}, id: kIdentityId);
+    } else {
+      await svc.store.patch(kIdentityId, {'photo': v.id}, reason: 'photo');
+    }
+    if (old is String && old != v.id) await svc.store.delete(old);
+    if (mounted) setState(() {});
+  }
+
   Future<void> _save() async {
     final cur = svc.store.get(kIdentityId);
     final data = <String, dynamic>{
@@ -372,6 +393,16 @@ class _IdentityPageState extends State<IdentityPage> {
       body: SafeArea(
         top: false,
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+          Row(children: [
+            const ProfileAvatar(radius: 34),
+            const SizedBox(width: 16),
+            TextButton.icon(
+              onPressed: _changePhoto,
+              icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+              label: Text(svc.store.get(kIdentityId)?.data['photo'] is String ? 'Change photo' : 'Add your photo'),
+            ),
+          ]),
+          const SizedBox(height: 14),
           Text(
             'Your private context, in your words. Each section has its own switch for whether Claude may use it. '
             'Nothing here is a label or a diagnosis, and nothing is assumed beyond what you write.',
@@ -1039,11 +1070,7 @@ class YouBody extends StatelessWidget {
             child: Panel(
               onTap: () => _go(c, const IdentityPage()),
               child: Row(children: [
-                CircleAvatar(
-                  radius: 28,
-                  backgroundColor: cs.primary.withValues(alpha: 0.2),
-                  child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: TextStyle(fontSize: 24, color: cs.primary)),
-                ),
+                const ProfileAvatar(radius: 28),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

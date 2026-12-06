@@ -180,7 +180,7 @@ void main() {
       'Vault': ['All', 'Notes', 'Files', 'Links'],
       'Create': ['Journal', 'Voice', 'Visual', 'Creative'],
       'Plan': ['Today', 'Tasks', 'Habits', 'Projects', 'Calendar'],
-      'SOUND': ['Tracks', 'Artists', 'Albums', 'Playlists', 'Favorites', 'Recent', 'Connect'],
+      'SOUND': ['Tracks', 'Artists', 'Albums', 'Playlists', 'Favorites', 'Recent'],
     };
     for (final e in segments.entries) {
       await t.tap(find.byKey(Key('tab-${e.key}')));

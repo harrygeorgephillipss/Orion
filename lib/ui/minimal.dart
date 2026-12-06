@@ -128,7 +128,7 @@ class DotTabs extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: i == selected ? cs.onSurface : cs.onSurfaceVariant.withValues(alpha: 0.7),
+                      color: i == selected ? cs.primary : cs.onSurfaceVariant.withValues(alpha: 0.75),
                     ),
                     child: Text(labels[i]),
                   ),
@@ -166,7 +166,7 @@ class DotChip extends StatelessWidget {
           AnimatedDefaultTextStyle(
             duration: kCalm,
             curve: kEase,
-            style: TextStyle(fontSize: 15, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? cs.onSurface : cs.onSurfaceVariant),
+            style: TextStyle(fontSize: 15, fontWeight: on ? FontWeight.w600 : FontWeight.w500, color: on ? cs.primary : cs.onSurfaceVariant),
             child: Text(label),
           ),
         ]),
@@ -360,7 +360,7 @@ class QuietHeader extends StatelessWidget {
             label: action,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(action!, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: cs.onSurfaceVariant)),
+              child: Text(action!, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: cs.primary)),
             ),
           ),
       ]),
@@ -468,7 +468,7 @@ class _NavButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final color = on ? cs.onSurface : cs.onSurfaceVariant.withValues(alpha: 0.75);
+    final color = on ? cs.primary : cs.onSurfaceVariant.withValues(alpha: 0.75);
     return Pressable(
       label: item.label,
       selected: on,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/organizer.dart';
@@ -6,6 +8,7 @@ import 'common.dart';
 import 'minimal.dart';
 import 'settings.dart';
 import 'vault.dart';
+import 'voice_chat.dart';
 
 const _modeText = <OrgMode, String>{
   OrgMode.read: 'Read: Claude summarizes new items and changes nothing.',
@@ -50,14 +53,24 @@ class IntelligencePage extends StatelessWidget {
                     Text('Last attempt: ${org.lastError}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
                   ],
                   const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const AskPage())),
-                    icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                    label: const Text('Ask Claude'),
-                  ),
+                  Wrap(spacing: 10, runSpacing: 10, children: [
+                    FilledButton.icon(
+                      onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const AskPage())),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                      label: const Text('Write to Claude'),
+                    ),
+                    FilledButton.icon(
+                      key: const Key('talk-to-claude'),
+                      onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const VoiceChatPage())),
+                      icon: const Icon(Icons.mic_none_rounded, size: 18),
+                      label: const Text('Talk with Claude'),
+                    ),
+                  ]),
                 ]),
               ),
             ),
+            const QuietHeader('Your instructions for Claude'),
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: _InstructionsField()),
             const QuietHeader('How Claude organizes new things'),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -159,4 +172,42 @@ class _ActivityRow extends StatelessWidget {
       trailing: status == 'done' ? TextButton(onPressed: () => svc.organizer.undo(activity.id), child: const Text('Undo')) : null,
     );
   }
+}
+
+/// Harry's own standing instructions for Claude. Empty unless he writes some;
+/// EIDOS adds no instructions of its own about what Claude should do.
+class _InstructionsField extends StatefulWidget {
+  const _InstructionsField();
+
+  @override
+  State<_InstructionsField> createState() => _InstructionsFieldState();
+}
+
+class _InstructionsFieldState extends State<_InstructionsField> {
+  late final TextEditingController _c = TextEditingController(text: svc.claude.instructions);
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _saveNow();
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _saveNow() {
+    if (_c.text.trim() != svc.claude.instructions) svc.organizer.setSetting('instructions', _c.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: _c,
+        minLines: 2,
+        maxLines: 6,
+        onChanged: (_) {
+          _t?.cancel();
+          _t = Timer(const Duration(milliseconds: 900), _saveNow);
+        },
+        decoration: const InputDecoration(hintText: 'Empty by default. Write how you want Claude to answer you, if you want to.'),
+      );
 }

@@ -10,7 +10,6 @@ All thirteen modules on Android and iOS from one codebase. Local-first encrypted
 * **Remote push notifications.** Firebase Cloud Messaging on Android and APNs on iOS. Needs a Firebase project (`google-services.json`, `GoogleService-Info.plist`) and, for iOS, the Apple Developer Program.
 * **Signed iOS builds and TestFlight.** Needs the Apple Developer Program; see BUILD_IOS.md, route B1.
 * **Real-device test pass** on an Android phone and an iPhone, against the manual checklist in TESTING.md.
-* **SOUND streaming.** Spotify and Apple Music browsing and playback control. Needs developer credentials from each service, and follows their terms. No downloading of streamed audio.
 * **iOS BGProcessing task** for longer background syncs (Info.plist `BGTaskSchedulerPermittedIdentifiers` and `WorkmanagerPlugin.registerBGProcessingTask`).
 
 ## Later: ideas

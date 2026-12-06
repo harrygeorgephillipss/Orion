@@ -36,6 +36,7 @@ dependencies:
   intl: ^0.20.2
   url_launcher: ^6.3.0
   speech_to_text: ">=7.0.0 <8.0.0"
+  flutter_tts: ">=4.2.0 <5.0.0"
 
 # The workmanager family published together on 31 Aug 2025, pinned so pub
 # cannot mix it with later, incompatible platform packages.

@@ -46,7 +46,9 @@ The status for this commit is filled in from the CI run that tested it (see the 
 | Minimal controls (dot tabs, dot choices, round check, no ripples) | Not run | Not run | Not run | Not run | Not run |
 | Voice pause/resume and spoken notes | n/a | Not run | Not run | Not run | Not run |
 | Files import, preview and save a copy | n/a | Not run | Not run | Not run | Not run |
-| Opening links (Vault, SOUND) | n/a | Not run | Not run | Not run | Not run |
+| Opening links (Vault) | n/a | Not run | Not run | Not run | Not run |
+| Talk with Claude (speech in, speech out) | n/a | Not run | Not run | Not run | Not run |
+| Pictures in notes and profile photo | n/a | Not run | Not run | Not run | Not run |
 | Offline use | n/a | Not run* | Not run* | Not run | Not run |
 
 \* All data is local-first, so offline use is the default path. The integration tests run with no cloud configured, which exercises it. Sync after reconnecting is in the device checklist.
@@ -79,8 +81,8 @@ Still to check by hand on a phone: real uploads of photos, videos and music; dic
 12. **Claude organizing:** with Claude configured, write a note that mentions ORION and something you need to buy. Within a minute of closing it, Intelligence › Activity shows it organized; Undo puts it back. Switch to Suggest mode and confirm nothing changes until Apply.
 13. **Background:** leave the app closed for a few hours, then check "Last sync" in Cloud sync and the Activity log.
 14. **Offline:** in airplane mode, create items in every area. Reconnect and they sync and get organized.
-15. **SOUND:** import an MP3 or M4A named "Artist - Title", play, seek, shuffle, repeat, open in Spotify. Artists and Albums group it. Ask Claude for a playlist: it only uses your tracks.
-16. **Claude:** Intelligence › Ask Claude replies and mentions items it used. Journal › Reflect keeps the reflection beside the entry without changing it. Creative › Second reader works. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
+15. **SOUND:** import an MP3 or M4A named "Artist - Title", play, seek, shuffle, repeat. Artists and Albums group it. Ask Claude for a playlist: it only uses your tracks.
+16. **Claude:** Intelligence › Write to Claude replies and mentions items it used. Talk with Claude: speak, hear the answer, and it listens again (try English, Hindi, Malayalam). Journal › Ask Claude can keep a reply beside the entry without changing it. Creative › Ask Claude does what you write. A note can take a picture you choose or take. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
 17. **Look and motion:** no ripples, grey boxes or underlines on tap anywhere; tabs and segments show a dot; pages fade in smoothly on a mid-range phone.
 18. **Layout:** a small phone, a large phone and landscape. On a tablet, the side rail appears.
 

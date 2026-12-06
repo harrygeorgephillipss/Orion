@@ -124,7 +124,7 @@ class EidosTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size(44, 44),
           elevation: 0,
-          backgroundColor: primary.withValues(alpha: dark ? 0.16 : 0.12),
+          backgroundColor: primary.withValues(alpha: dark ? 0.22 : 0.16),
           foregroundColor: primary,
           disabledBackgroundColor: surface2,
           shape: const StadiumBorder(),

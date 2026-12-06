@@ -332,6 +332,7 @@ class Organizer extends ChangeNotifier {
       turns: [ChatTurn('user', 'ITEM (${RecType.label(r.type)}):\n${contentTextOf(r)}')],
       maxTokens: 600,
       withIdentity: false,
+      withInstructions: false,
     );
     final s = parseSuggestion(raw, projectIds: projects.map((p) => p.id).toSet(), candidateIds: cands.map((c) => c.id).toSet());
     switch (mode) {

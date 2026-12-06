@@ -11,11 +11,11 @@ Five tabs, the same on Android and iPhone: **Home · Vault · Create · Plan · 
 | Area | What it does |
 |---|---|
 | **Home** | Greeting, date and time, today's priorities, upcoming tasks, journal, active projects, recent notes and recordings, music, Claude status, quick capture. Widgets can be hidden and reordered. |
-| **Vault** | Notes, files (originals kept), links, collections, tags, favorites, pins, recently opened, connections between items. **Private** notes and **Wellbeing** sit behind Face ID / fingerprint and are never searched, organized or sent to Claude. |
-| **Create** | Journal (optional mood, prompts, milestones, Claude reflections kept beside your words), Voice Studio (record with pause, or speak a note that is transcribed), Visual Diary, Creative Studio (poems, stories, scripts, open mic and recitation notes, reel beats, teleprompter). |
+| **Vault** | Notes with pictures (choose one or take one), files (originals kept), links, collections, tags, favorites, pins, recently opened, connections between items. **Private** notes and **Wellbeing** sit behind Face ID / fingerprint and are never searched, organized or sent to Claude. |
+| **Create** | Journal (optional mood, milestones, Claude replies kept beside your words), Voice Studio (record with pause, or speak a note that is transcribed), Visual Diary, Creative Studio (poems, stories, scripts, open mic and recitation notes, reel beats, teleprompter). |
 | **Plan** | Today, tasks (priorities, subtasks, repeats, reminders), habits, projects (ORION, FIREX and Auralis to start), calendar, weekly review. |
-| **SOUND** | Your own music: tracks, artists, albums, playlists (including ones Claude builds from your library), favorites, recent plays, shuffle and repeat, and links to open a track in Spotify, Apple Music or YouTube Music. |
-| **Intelligence** | Claude organizes new items in the background: tags, collections, projects, links and tasks. Choose Read, Suggest, Automatic or Execute; every change is logged with an undo. |
+| **SOUND** | Your own music files only: tracks, artists, albums, playlists (including ones Claude builds from your library), favorites, recent plays, shuffle and repeat. No streaming services. |
+| **Intelligence** | Write or talk to Claude (voice conversation in English, Hindi or Malayalam). No preset prompts: you write what you want, plus optional standing instructions that start empty. Claude also organizes new items in the background (Read, Suggest, Automatic or Execute), with every change logged and undoable. |
 | **You** | Identity with a Claude switch per section, cloud sync, security, Claude access, recovery, import from the web edition, appearance. |
 
 How each brief item stands: [docs/PHASES.md](docs/PHASES.md). Detailed module design: [docs/MODULES.md](docs/MODULES.md).
