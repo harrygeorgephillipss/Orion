@@ -49,41 +49,24 @@ void toast(BuildContext c, String msg) {
     ..showSnackBar(SnackBar(content: Text(msg)));
 }
 
-/// The EIDOS mark: a ring (the whole) with a single vertical stroke (the form
-/// within) and a point above it.
+/// The EIDOS mark: Harry's line drawing of a face turned upward inside a
+/// crescent, the same artwork as the app icon. Tinted to the theme's ink; a
+/// bolder cut is used at small sizes so the lines stay visible.
 class EidosMark extends StatelessWidget {
   const EidosMark({super.key, this.size = 28, this.color});
   final double size;
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-        size: Size.square(size),
-        painter: _MarkPainter(color ?? Theme.of(context).colorScheme.onSurface, Theme.of(context).colorScheme.primary),
+  Widget build(BuildContext context) => Image.asset(
+        size < 48 ? 'assets/brand/eidos-mark-small.png' : 'assets/brand/eidos-mark.png',
+        width: size,
+        height: size,
+        color: color ?? Theme.of(context).colorScheme.onSurface,
+        colorBlendMode: BlendMode.srcIn,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: 'EIDOS',
       );
-}
-
-class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.ink, this.signal);
-  final Color ink;
-  final Color signal;
-
-  @override
-  void paint(Canvas canvas, Size s) {
-    final w = s.width;
-    final stroke = Paint()
-      ..color = ink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.075
-      ..strokeCap = StrokeCap.round;
-    final c = Offset(w / 2, w / 2);
-    canvas.drawCircle(c, w * 0.42, stroke);
-    canvas.drawLine(Offset(w / 2, w * 0.36), Offset(w / 2, w * 0.74), stroke);
-    canvas.drawCircle(Offset(w / 2, w * 0.24), w * 0.065, Paint()..color = signal);
-  }
-
-  @override
-  bool shouldRepaint(covariant _MarkPainter old) => old.ink != ink || old.signal != signal;
 }
 
 class Panel extends StatelessWidget {

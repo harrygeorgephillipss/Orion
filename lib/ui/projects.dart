@@ -585,7 +585,7 @@ class TodayBody extends StatelessWidget {
         if (high.isNotEmpty) ...[const QuietHeader('High priority'), for (final r in high) TaskTile(rec: r)],
         if (habits.isNotEmpty) ...[const QuietHeader('Habits today'), for (final h in habits) HabitRow(rec: h, showDays: false)],
         if (overdue.isEmpty && today.isEmpty && high.isEmpty && habits.isEmpty)
-          const EmptyHint(icon: Icons.wb_twilight, title: 'A clear day', text: 'Nothing due. Add a task, or look back at the week with a review.'),
+          const EmptyHint(icon: Icons.wb_twilight, title: 'A clear day', text: 'Nothing due. Add a task, or ask Claude about your week.'),
       ]);
     });
   }
