@@ -17,7 +17,7 @@ EIDOS_KEYSTORE_PASSWORD=... python3 tool/apk_sign.py sign EIDOS-0.2.1.apk EIDOS-
 python3 tool/apk_sign.py verify EIDOS-0.2.1-signed.apk
 ```
 
-Upload the signed file to the build's release in place of the CI one, then push a tag `eidos-verify-<version>-build.<n>`. The workflow `verify-apk.yml` checks it with Google's `apksigner` (the certificate must be the EIDOS key, SHA-256 `9d9ec810…c79257`), lists its permissions, and installs, re-installs and opens it on an Android emulator.
+The EIDOS key's certificate SHA-256 is `9d9ec810…c79257`. Every CI run also checks the tool itself: it re-signs the build with a throwaway key, Google's `apksigner` must accept it, the zip alignment must be kept, no high-risk permission may be declared, and the emulator must install it, install it again as an update, and open it.
 
 **Play Protect.** EIDOS is sideloaded, so Play Protect scans it when it is installed. What keeps that smooth:
 

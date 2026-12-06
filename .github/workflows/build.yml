@@ -100,23 +100,58 @@ jobs:
             EIDOS app for Android, built from the `eidos` branch (commit ${{ github.sha }}).
             This is Harry's personal EIDOS app, not the ORION project.
             Integration test results for this build are in the Actions run.
-            CI signs with a temporary key. When the APK here has been replaced, it is
-            the same build re-signed with the EIDOS release key (tool/apk_sign.py) and
-            checked by the "verify the signed APK" workflow.
+            CI signs this file with a temporary key. Harry's copy is the same build
+            re-signed with the EIDOS release key (tool/apk_sign.py).
           files: EIDOS-${{ env.EIDOS_VERSION }}.apk
+      # Checks tool/apk_sign.py, the script that re-signs APKs with the EIDOS
+      # release key, using a throwaway key: Google's apksigner must accept its
+      # output, and the emulator below must install, update and open it.
+      - name: Re-sign with tool/apk_sign.py and check with apksigner
+        run: |
+          pip install --quiet cryptography
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass test-only \
+            -alias test -keyalg RSA -keysize 3072 -validity 365 -dname "CN=EIDOS signing test"
+          EIDOS_KEYSTORE_PASSWORD=test-only python3 tool/apk_sign.py sign "EIDOS-$EIDOS_VERSION.apk" resigned.apk "$RUNNER_TEMP/test.p12"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs resigned.apk | tee sig.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" sig.txt
+          grep -q "CN=EIDOS signing test" sig.txt
+          "$BT/zipalign" -c -P 16 4 resigned.apk && echo "zip alignment kept (4 bytes, 16 KB pages)"
+          "$BT/aapt2" dump badging resigned.apk | grep -E "^package|sdkVersion|targetSdkVersion|uses-permission" | tee badging.txt
+          # Permissions Play Protect blocks for apps installed from a browser,
+          # chat app or file manager in India, and other high-risk ones.
+          if grep -E "RECEIVE_SMS|READ_SMS|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|REQUEST_INSTALL_PACKAGES|QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|READ_CALL_LOG|READ_CONTACTS" badging.txt; then
+            echo "::error::A permission Play Protect treats as high-risk is declared."; exit 1
+          fi
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Integration tests on an Android emulator (API 34)
+      - name: Install the re-signed APK, then integration tests (Android emulator, API 34)
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: flutter test integration_test --reporter expanded
+          script: |
+            adb install resigned.apk
+            adb install -r resigned.apk
+            adb shell am start -W -n com.harrygeorge.eidos/.MainActivity
+            sleep 15
+            adb shell pidof com.harrygeorge.eidos
+            adb exec-out screencap -p > launched.png
+            adb uninstall com.harrygeorge.eidos
+            flutter test integration_test --reporter expanded
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eidos-signing-check
+          path: |
+            sig.txt
+            badging.txt
+            launched.png
 
   ios:
     name: iOS · unsigned build + simulator tests
