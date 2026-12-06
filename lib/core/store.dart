@@ -42,6 +42,9 @@ class Store extends ChangeNotifier {
   /// Called after every local change (sync schedules itself from this).
   VoidCallback? onLocalChange;
 
+  /// Called after a person (not the organizer) creates or edits a record.
+  void Function(Rec r)? onUserChange;
+
   static const _uuid = Uuid();
 
   CryptoBox get box => _box;
@@ -118,7 +121,8 @@ class Store extends ChangeNotifier {
   }
 
   List<Rec> get trash {
-    final l = _recs.values.where((r) => r.deleted && r.type != RecType.identity).toList()
+    const hidden = {RecType.identity, RecType.activity, RecType.settings, RecType.wellbeing};
+    final l = _recs.values.where((r) => r.deleted && !hidden.contains(r.type)).toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return l;
   }
@@ -127,7 +131,7 @@ class Store extends ChangeNotifier {
   List<Rec> get dirty => _recs.values.where((r) => r.dirty).toList();
 
   List<SearchHit> search(String q, {String? type}) =>
-      runSearch(alive.where((r) => r.type != RecType.identity), q, onlyType: type);
+      runSearch(alive.where((r) => !RecType.restricted.contains(r.type)), q, onlyType: type);
 
   SyncMeta metaOf(Rec r) => SyncMeta(
         version: r.version,
@@ -155,16 +159,37 @@ class Store extends ChangeNotifier {
     );
     await _put(r);
     _changed();
+    onUserChange?.call(r);
     return r;
   }
 
-  /// Replaces a record's data. The previous state is kept in history.
-  Future<Rec> edit(String id, Map<String, dynamic> data, {String reason = 'edit', bool? deleted}) async {
+  /// Creates starting data that any real edit, on any device, replaces without
+  /// a conflict: version 1, an old timestamp, and nothing to push.
+  Future<Rec> seed(String type, Map<String, dynamic> data, {required String id}) async {
+    const t = 1767225600000; // 2026-01-01 UTC
+    final r = Rec(
+      id: id,
+      type: type,
+      data: Rec.deepCopy(data),
+      createdAt: t,
+      updatedAt: t,
+      version: 1,
+      deviceId: 'seed',
+      dirty: false,
+    );
+    await _put(r);
+    notifyListeners();
+    return r;
+  }
+
+  /// Replaces a record's data. The previous state is kept in history unless
+  /// [keepHistory] is false (play counts and other bookkeeping).
+  Future<Rec> edit(String id, Map<String, dynamic> data, {String reason = 'edit', bool? deleted, bool keepHistory = true}) async {
     final cur = _recs[id];
     if (cur == null) throw StateError('No record $id');
     final same = fingerprintOf(cur.data) == fingerprintOf(data) && (deleted == null || deleted == cur.deleted);
     if (same) return cur;
-    await _saveRevision(cur, reason);
+    if (keepHistory) await _saveRevision(cur, reason);
     final next = cur.clone()
       ..data = Rec.deepCopy(data)
       ..version = cur.version + 1
@@ -174,13 +199,14 @@ class Store extends ChangeNotifier {
       ..dirty = true;
     await _put(next);
     _changed();
+    if (reason == 'edit' || reason == 'restore') onUserChange?.call(next);
     return next;
   }
 
-  Future<Rec> patch(String id, Map<String, dynamic> changes) {
+  Future<Rec> patch(String id, Map<String, dynamic> changes, {String reason = 'edit', bool keepHistory = true}) {
     final cur = _recs[id]!;
     final data = Rec.deepCopy(cur.data)..addAll(changes);
-    return edit(id, data);
+    return edit(id, data, reason: reason, keepHistory: keepHistory);
   }
 
   /// Moves to trash (a tombstone that syncs, recoverable from Recovery).
@@ -215,7 +241,8 @@ class Store extends ChangeNotifier {
   Future<void> discardIfEmpty(String id) async {
     final r = _recs[id];
     if (r == null || r.version > 1 || r.syncedVersion > 0 || r.media != null) return;
-    final hasText = r.data.values.any((v) => v is String && v.trim().isNotEmpty) ||
+    const ignore = {'date', 'kind', 'status', 'priority', 'repeat', 'mood'};
+    final hasText = r.data.entries.any((e) => !ignore.contains(e.key) && e.value is String && (e.value as String).trim().isNotEmpty) ||
         r.data.values.any((v) => v is List && v.isNotEmpty);
     if (!hasText) await purge(id);
   }

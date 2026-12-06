@@ -7,7 +7,9 @@ import 'package:eidos/app.dart';
 import 'package:eidos/core/conflict.dart';
 import 'package:eidos/core/crypto.dart';
 import 'package:eidos/core/media.dart';
+import 'package:eidos/core/organizer.dart';
 import 'package:eidos/core/record.dart';
+import 'package:eidos/core/seeds.dart';
 import 'package:eidos/core/services.dart';
 import 'package:eidos/core/store.dart';
 import 'package:flutter/material.dart';
@@ -103,39 +105,92 @@ void main() {
     expect(await KeyWrap.unwrap(wrapped, 'a long sync passphrase', salt, 2000), key);
   });
 
-  testWidgets('[$os] every tab and every module screen opens', (t) async {
+  testWidgets('[$os] starting data from the brief is present once', (t) async {
+    final s = Services.I;
+    expect(s.store.get(kProjectOrion)?.title, 'ORION');
+    expect(s.store.get(kProjectFirex)?.data['status'], 'archived');
+    expect(s.store.get(kProjectAuralis)?.data['status'], 'idea');
+    // Seeds are not pushed and never win against a real edit from another device.
+    expect(s.store.get(kProjectOrion)!.dirty, isFalse);
+    await ensureSeeds(s.store);
+    expect(s.store.list(RecType.project).where((p) => p.title == 'ORION').length, 1);
+  });
+
+  testWidgets('[$os] Claude organizing applies, logs and undoes', (t) async {
+    final s = Services.I;
+    final n = await s.store.create(RecType.note, {'title': 'Wiring', 'body': 'Buy an MQ-2 sensor for the ORION board', 'tags': ['draft']});
+    final fp = contentFingerprint(n);
+    final sug = parseSuggestion(
+      '{"summary":"ORION wiring.","tags":["orion"],"collection":"ORION docs","project":"$kProjectOrion",'
+      '"tasks":[{"title":"Buy an MQ-2 sensor","priority":"high"}],"related":[]}',
+      projectIds: {kProjectOrion},
+      candidateIds: {},
+    );
+    expect(await s.organizer.apply(n.id, sug, fp, overwrite: false), 1);
+    final after = s.store.get(n.id)!;
+    expect(after.tags, containsAll(['draft', 'orion']));
+    expect(after.collection, 'ORION docs');
+    expect(after.project, kProjectOrion);
+    expect(s.store.list(RecType.task).where((x) => x.title == 'Buy an MQ-2 sensor').length, 1);
+
+    // Retrying the same suggestion never duplicates the task.
+    expect(await s.organizer.apply(n.id, sug, fp, overwrite: false), 0);
+
+    final act = s.organizer.activity.firstWhere((a) => a.data['target'] == n.id && a.data['status'] == 'done' && (a.data['applied'] as Map)['created'] is List && ((a.data['applied'] as Map)['created'] as List).isNotEmpty);
+    await s.organizer.undo(act.id);
+    final undone = s.store.get(n.id)!;
+    expect(undone.tags, ['draft']);
+    expect(undone.collection, '');
+    expect(undone.project, isNull);
+    expect(s.store.list(RecType.task).where((x) => x.title == 'Buy an MQ-2 sensor'), isEmpty);
+
+    // Private and wellbeing records are never queued.
+    final v = await s.store.create(RecType.vault, {'title': 'secret', 'body': 'a long private note body'});
+    expect(isEligible(v, organizeJournal: true), isFalse);
+  });
+
+  testWidgets('[$os] every tab, segment and main screen opens', (t) async {
     final s = Services.I;
     await t.pumpWidget(EidosApp(services: s));
     await settle(t, 20);
     expect(find.text('EIDOS'), findsWidgets);
 
-    for (final tab in ['Library', 'Studio', 'Plan', 'You', 'Home']) {
-      await t.tap(find.text(tab).last);
+    Future<void> open(Finder f, String what) async {
+      await t.tap(f.hitTestable().first);
       await settle(t);
-    }
-
-    const labels = [
-      'Journal',
-      'Notes',
-      'Voice Studio',
-      'Visual Diary',
-      'Planner',
-      'Aspirations',
-      'Creative Studio',
-      'SOUND',
-      'Ask Claude',
-      'Identity',
-      'Cloud sync',
-      'Search',
-    ];
-    for (final label in labels) {
-      final tile = find.byKey(Key('module-$label'));
-      await t.scrollUntilVisible(tile, 250, scrollable: find.byType(Scrollable).first);
-      await t.tap(tile);
-      await settle(t);
-      expect(find.byType(BackButton), findsWidgets, reason: '$label should open as a screen');
+      expect(find.byType(BackButton).hitTestable(), findsWidgets, reason: '$what should open as a screen');
       await t.pageBack();
       await settle(t);
     }
+
+    await open(find.byKey(const Key('capture-note')), 'New note');
+    await open(find.byKey(const Key('action-search')), 'Search');
+    await open(find.byKey(const Key('action-ai')), 'Intelligence');
+    await open(find.byKey(const Key('action-you')), 'You');
+
+    const segments = {
+      'Vault': ['All', 'Notes', 'Files', 'Links'],
+      'Create': ['Journal', 'Voice', 'Visual', 'Creative'],
+      'Plan': ['Today', 'Tasks', 'Habits', 'Projects', 'Calendar'],
+      'SOUND': ['Tracks', 'Artists', 'Albums', 'Playlists', 'Favorites', 'Recent', 'Connect'],
+    };
+    for (final e in segments.entries) {
+      await t.tap(find.byKey(Key('tab-${e.key}')));
+      await settle(t);
+      for (final seg in e.value) {
+        await t.tap(find.byKey(Key('seg-${e.key}-$seg')).hitTestable().first);
+        await settle(t);
+      }
+    }
+
+    await t.tap(find.byKey(const Key('tab-Plan')));
+    await settle(t);
+    await t.tap(find.byKey(const Key('seg-Plan-Projects')).hitTestable().first);
+    await settle(t);
+    await open(find.text('ORION'), 'ORION project');
+
+    await t.tap(find.byKey(const Key('tab-Home')));
+    await settle(t);
+    expect(find.byKey(const Key('capture-voice')).hitTestable(), findsOneWidget);
   });
 }

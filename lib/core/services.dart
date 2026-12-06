@@ -11,7 +11,9 @@ import 'keystore.dart';
 import 'lock.dart';
 import 'media.dart';
 import 'notify.dart';
+import 'organizer.dart';
 import 'prefs.dart';
+import 'seeds.dart';
 import 'store.dart';
 import 'sync.dart';
 
@@ -25,6 +27,7 @@ class Services {
     required this.sync,
     required this.lock,
     required this.claude,
+    required this.organizer,
     required this.testMode,
   });
 
@@ -37,6 +40,7 @@ class Services {
   final SyncService sync;
   final AppLock lock;
   final ClaudeService claude;
+  final Organizer organizer;
   final bool testMode;
 
   static Future<Services> boot({bool background = false, bool testMode = false, bool fresh = false}) async {
@@ -60,6 +64,10 @@ class Services {
     final sync = SyncService(store, prefs, keys);
     final lock = AppLock(prefs);
     final claude = ClaudeService(prefs, keys, store);
+    await ensureSeeds(store);
+    final organizer = Organizer(store, claude, prefs);
+    store.onUserChange = organizer.enqueue;
+    if (!background && !testMode) organizer.start();
     if (!background) {
       lock.attach();
       sync.attach();
@@ -76,6 +84,7 @@ class Services {
       sync: sync,
       lock: lock,
       claude: claude,
+      organizer: organizer,
       testMode: testMode,
     );
     I = s;

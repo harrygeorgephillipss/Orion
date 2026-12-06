@@ -1,4 +1,10 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+
+/// Motion shared by EIDOS: one ease, short durations, transform and opacity only.
+const kEase = Cubic(0.2, 0.8, 0.2, 1);
+const kQuick = Duration(milliseconds: 180);
+const kCalm = Duration(milliseconds: 260);
 
 /// EIDOS visual identity, shared by Android and iOS.
 ///
@@ -59,13 +65,20 @@ class EidosTheme {
       surfaceContainerHighest: surface2,
     );
 
+    // Minimal surfaces: no ripples, no highlight boxes, no selection
+    // indicators. Selection is shown with colour and a small dot instead.
     final base = ThemeData(
       useMaterial3: true,
       brightness: b,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       canvasColor: bg,
-      dividerColor: line,
+      dividerColor: line.withValues(alpha: 0.5),
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.transparent,
+      hoverColor: Colors.transparent,
+      focusColor: Colors.transparent,
     );
 
     final t = base.textTheme;
@@ -94,40 +107,98 @@ class EidosTheme {
         hintStyle: TextStyle(color: mute),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: primary, width: 1.4),
-        ),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surface,
-        indicatorColor: primary.withValues(alpha: 0.18),
+        backgroundColor: bg,
+        indicatorColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         height: 68,
       ),
       navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: surface,
-        indicatorColor: primary.withValues(alpha: 0.18),
+        backgroundColor: bg,
+        indicatorColor: Colors.transparent,
       ),
+      // Soft pills: tinted, borderless, no elevation.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(44, 48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          minimumSize: const Size(44, 44),
+          elevation: 0,
+          backgroundColor: primary.withValues(alpha: dark ? 0.16 : 0.12),
+          foregroundColor: primary,
+          disabledBackgroundColor: surface2,
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(44, 48),
-          side: BorderSide(color: line),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          minimumSize: const Size(44, 44),
+          side: BorderSide.none,
+          backgroundColor: surface2,
+          foregroundColor: ink,
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
         ),
       ),
-      listTileTheme: ListTileThemeData(iconColor: mute, contentPadding: const EdgeInsets.symmetric(horizontal: 16)),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: mute, shape: const StadiumBorder()),
+      ),
+      iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(highlightColor: Colors.transparent)),
+      checkboxTheme: CheckboxThemeData(shape: const CircleBorder(), side: BorderSide(color: mute, width: 1.6)),
+      sliderTheme: SliderThemeData(
+        trackHeight: 3,
+        activeTrackColor: primary,
+        inactiveTrackColor: surface2,
+        thumbColor: primary,
+        overlayColor: Colors.transparent,
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: primary, linearTrackColor: surface2),
+      dividerTheme: DividerThemeData(color: line.withValues(alpha: 0.5), thickness: 0.6, space: 1),
+      bottomSheetTheme: BottomSheetThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent, showDragHandle: true),
+      dialogTheme: DialogThemeData(backgroundColor: surface, surfaceTintColor: Colors.transparent),
+      popupMenuTheme: PopupMenuThemeData(color: surface2, surfaceTintColor: Colors.transparent),
+      listTileTheme: ListTileThemeData(
+        iconColor: mute,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        selectedTileColor: Colors.transparent,
+        tileColor: Colors.transparent,
+      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: ink,
-        contentTextStyle: TextStyle(color: bg),
+        contentTextStyle: TextStyle(color: bg, fontWeight: FontWeight.w600),
+        shape: const StadiumBorder(),
+        elevation: 0,
+      ),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: _FadeRise(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+      }),
+    );
+  }
+}
+
+/// Android page transition: a short fade with a slight rise. Cheap to draw,
+/// so it stays smooth on mid-range phones (no blur, no scaling of the page).
+class _FadeRise extends PageTransitionsBuilder {
+  const _FadeRise();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final a = CurvedAnimation(parent: animation, curve: kEase, reverseCurve: Curves.easeIn);
+    return FadeTransition(
+      opacity: a,
+      child: SlideTransition(
+        position: Tween<Offset>(begin: const Offset(0, 0.03), end: Offset.zero).animate(a),
+        child: child,
       ),
     );
   }

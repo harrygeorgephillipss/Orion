@@ -7,7 +7,7 @@ after `flutter create`, and again after `flutter build ios --config-only`
 (which generates the Podfile).
 
 Android: permissions, notification receivers, FlutterFragmentActivity (needed
-for biometrics), minSdk 23, core library desugaring.
+for biometrics), minSdk 24, core library desugaring.
 iOS: usage descriptions (microphone, camera, photos, Face ID), background
 fetch, iOS 14 deployment target, AppDelegate with background-task wiring.
 """
@@ -116,6 +116,18 @@ import workmanager
 """
 
 
+QUERIES = """    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+"""
+
+
 def log(msg: str) -> None:
     print(f"[configure_native] {msg}")
 
@@ -144,12 +156,18 @@ def patch_android() -> None:
     )
     s = s[: m.end()] + perms + s[m.end():]
     s = re.sub(r'android:label="[^"]*"', f'android:label="{BUNDLE_NAME}"', s, count=1)
+    if "android.speech.RecognitionService" not in s:
+        # Package visibility (Android 11+): speech recognition for spoken
+        # notes, and web links opened from the Vault and SOUND.
+        s, n = re.subn(r"(\n\s*<application)", "\n" + QUERIES.rstrip("\n") + "\\1", s, count=1)
+        if n == 0:
+            fail("no <application> in AndroidManifest.xml")
     if "ScheduledNotificationReceiver" not in s:
         if "</application>" not in s:
             fail("no </application> in AndroidManifest.xml")
         s = s.replace("</application>", NOTIFICATION_RECEIVERS + "    </application>", 1)
     manifest.write_text(s)
-    log("AndroidManifest.xml: permissions, label, notification receivers")
+    log("AndroidManifest.xml: permissions, label, queries, notification receivers")
 
     main_src = ANDROID / "app/src/main"
     activities = list(main_src.rglob("MainActivity.kt")) + list(main_src.rglob("MainActivity.java"))
@@ -170,7 +188,7 @@ def patch_android() -> None:
     groovy = ANDROID / "app/build.gradle"
     if kts.exists():
         g = kts.read_text()
-        g = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", g)
+        g = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", g)
         if "isCoreLibraryDesugaringEnabled" not in g:
             g, n = re.subn(r"compileOptions\s*\{", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", g, count=1)
             if n == 0:
@@ -189,10 +207,10 @@ def patch_android() -> None:
                 'signingConfig = if (eidosKeys.isEmpty()) signingConfigs.getByName("debug") else signingConfigs.getByName("eidosRelease")',
             )
         kts.write_text(g)
-        log("app/build.gradle.kts: minSdk 23, core library desugaring, release signing")
+        log("app/build.gradle.kts: minSdk 24, core library desugaring, release signing")
     elif groovy.exists():
         g = groovy.read_text()
-        g = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", "minSdkVersion 23", g)
+        g = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", "minSdkVersion 24", g)
         if "coreLibraryDesugaringEnabled" not in g:
             g, n = re.subn(r"compileOptions\s*\{", "compileOptions {\n        coreLibraryDesugaringEnabled true", g, count=1)
             if n == 0:
@@ -200,7 +218,7 @@ def patch_android() -> None:
         if "desugar_jdk_libs" not in g:
             g += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
         groovy.write_text(g)
-        log("app/build.gradle: minSdk 23, core library desugaring")
+        log("app/build.gradle: minSdk 24, core library desugaring")
     else:
         fail("no app/build.gradle(.kts)")
 
@@ -235,6 +253,7 @@ def patch_ios() -> None:
     info["NSPhotoLibraryUsageDescription"] = "EIDOS adds the photos and videos you choose to your Visual Diary."
     info["NSPhotoLibraryAddUsageDescription"] = "EIDOS can save photos you export back to your library."
     info["NSFaceIDUsageDescription"] = "EIDOS uses Face ID to unlock the app and your Vault."
+    info["NSSpeechRecognitionUsageDescription"] = "EIDOS turns what you say into text when you speak a note in Voice Studio."
     modes = set(info.get("UIBackgroundModes", []))
     modes.add("fetch")
     info["UIBackgroundModes"] = sorted(modes)

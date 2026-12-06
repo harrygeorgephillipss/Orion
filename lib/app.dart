@@ -11,14 +11,14 @@ class EidosApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: services.prefs,
-      builder: (c, _) => MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: services.prefs.theme,
+      builder: (c, mode, _) => MaterialApp(
         title: 'EIDOS',
         debugShowCheckedModeBanner: false,
         theme: EidosTheme.light(),
         darkTheme: EidosTheme.dark(),
-        themeMode: services.prefs.themeMode,
+        themeMode: mode,
         // The lock covers the whole navigator, including pushed screens.
         builder: (context, child) => LockGate(child: child ?? const SizedBox.shrink()),
         home: const Shell(),

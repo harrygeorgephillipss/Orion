@@ -28,21 +28,28 @@ The status for this commit is filled in from the CI run that tested it (see the 
 | Passphrase key wrapping (second device) | Not run | Not run | Not run | Not run | Not run |
 | Search | Not run | Not run | Not run | Not run | Not run |
 | Every screen opens (navigation) | n/a | Not run | Not run | Not run | Not run |
-| Biometric app lock and Vault | n/a | Builds only | Builds only | Not run | Not run |
-| Permissions prompts | n/a | Builds only | Builds only | Not run | Not run |
-| Audio recording and playback | n/a | Builds only | Builds only | Not run | Not run |
-| Video recording | n/a | Builds only | Builds only | Not run | Not run |
-| Local reminders (notifications) | n/a | Builds only | Builds only | Not run | Not run |
+| Biometric app lock and Vault | n/a | Not run | Not run | Not run | Not run |
+| Permissions prompts | n/a | Not run | Not run | Not run | Not run |
+| Audio recording and playback | n/a | Not run | Not run | Not run | Not run |
+| Video recording | n/a | Not run | Not run | Not run | Not run |
+| Local reminders (notifications) | n/a | Not run | Not run | Not run | Not run |
 | Remote push (FCM / APNs) | n/a | Not built | Not built | Not built | Not built |
-| Background sync | n/a | Builds only | Builds only | Not run | Not run |
-| Cloud sync with Supabase | n/a | Builds only | Builds only | Not run | Not run |
+| Background sync | n/a | Not run | Not run | Not run | Not run |
+| Cloud sync with Supabase | n/a | Not run | Not run | Not run | Not run |
 | Cross-platform sync (Android ↔ iOS) | n/a | n/a | n/a | Not run | Not run |
-| Music: import and playback (SOUND) | n/a | Builds only | Builds only | Not run | Not run |
+| Music: import and playback (SOUND) | n/a | Not run | Not run | Not run | Not run |
 | Music: streaming services | n/a | Not built | Not built | Not built | Not built |
-| Claude (cloud function and direct key) | n/a | Builds only | Builds only | Not run | Not run |
-| Offline use | n/a | Pass by design* | Pass by design* | Not run | Not run |
+| Claude (cloud function and direct key) | n/a | Not run | Not run | Not run | Not run |
+| Seeds from the brief (ORION, FIREX, Auralis) once | Not run | Not run | Not run | Not run | Not run |
+| Claude organizer: validate, apply, undo, no duplicate tasks | Not run | Not run | Not run | Not run | Not run |
+| Claude organizer with a real Claude response | n/a | Not run | Not run | Not run | Not run |
+| Minimal controls (dot tabs, dot choices, round check, no ripples) | Not run | Not run | Not run | Not run | Not run |
+| Voice pause/resume and spoken notes | n/a | Not run | Not run | Not run | Not run |
+| Files import, preview and save a copy | n/a | Not run | Not run | Not run | Not run |
+| Opening links (Vault, SOUND) | n/a | Not run | Not run | Not run | Not run |
+| Offline use | n/a | Not run* | Not run* | Not run | Not run |
 
-\* All data is local-first. The integration tests run with no cloud configured, which is the offline path. Sync after reconnecting is in the device checklist.
+\* All data is local-first, so offline use is the default path. The integration tests run with no cloud configured, which exercises it. Sync after reconnecting is in the device checklist.
 
 ## Web edition (EIDOS on Claude)
 
@@ -59,19 +66,22 @@ Still to check by hand on a phone: real uploads of photos, videos and music; dic
 ## Manual device checklist (run on one Android phone and one iPhone)
 
 1. Install EIDOS (Android: the APK from Actions. iPhone: a signed build, see BUILD_IOS.md).
-2. **Security:** You › Security › App lock on. Background the app for over a minute and reopen: it asks for Face ID / Touch ID / fingerprint. Library › Vault asks too.
-3. **Permissions:** Voice Studio asks for the microphone. Visual Diary › Photo and Video ask for the camera. From library asks for photos on iOS. The first reminder asks for notifications. Deny each once and confirm the app explains instead of crashing.
-4. **Audio:** record 10 seconds, play it back, rename it.
-5. **Video:** record a 10-second video. It plays in the viewer.
-6. **Reminder:** add a task two minutes ahead with "Remind me". The notification arrives (allow a few minutes' delay on Android).
-7. **Cloud:** set up sync on both phones with the same email and passphrase.
-8. **Cross-platform data:** a note made on Android appears on the iPhone. A voice note recorded on the iPhone plays on Android. A photo from either appears on the other.
-9. **Conflict:** put both phones in airplane mode, edit the same note differently on each, then reconnect and sync both. One version wins and the other is in You › Recovery › Conflict copies. Version history shows both.
-10. **Recovery:** delete a note on one phone, sync, and see it in Trash on the other. Restore it, and it returns on both.
-11. **Background:** leave the app closed for a few hours, then check "Last sync" in Cloud sync.
-12. **Offline:** in airplane mode, create items in every module. Reconnect and they sync.
-13. **SOUND:** import an MP3 or M4A, play, seek, skip.
-14. **Claude:** Ask Claude replies. Journal › Reflect, Aspirations › Ask Claude and Creative › Honest read all work. Try Cloud mode and Direct mode.
-15. **Layout:** a small phone, a large phone and landscape. On a tablet, the side rail appears.
+2. **Security:** You › Security › App lock on. Background the app for over a minute and reopen: it asks for Face ID / Touch ID / fingerprint. Vault › Private and Wellbeing ask too.
+3. **Permissions:** Create › Voice asks for the microphone; "Speak a note instead" asks for speech recognition on iPhone. Create › Visual › Photo and Video ask for the camera. From library asks for photos on iOS. The first reminder asks for notifications. Deny each once and confirm the app explains instead of crashing.
+4. **Audio:** record 10 seconds with a pause in the middle, play it back, open it, add a transcript, run "Summary and tasks".
+5. **Spoken note:** tap "Speak a note instead", say a sentence, stop. The text is saved as a voice note.
+6. **Video:** record a 10-second video. It plays in the viewer.
+7. **Reminder:** add a task two minutes ahead with "Remind me". The notification arrives (allow a few minutes' delay on Android). Mark a daily repeating task done: tomorrow's copy appears once.
+8. **Cloud:** set up sync on both phones with the same email and passphrase. ORION appears once on both; edit a milestone on one and it updates on the other without a conflict copy.
+9. **Cross-platform data:** a note made on Android appears on the iPhone. A voice note recorded on the iPhone plays on Android. A photo and a file from either appear on the other.
+10. **Conflict:** put both phones in airplane mode, edit the same note differently on each, then reconnect and sync both. One version wins and the other is in You › Recovery › Conflict copies. Version history shows both.
+11. **Recovery:** delete a note on one phone, sync, and see it in Trash on the other. Restore it, and it returns on both.
+12. **Claude organizing:** with Claude configured, write a note that mentions ORION and something you need to buy. Within a minute of closing it, Intelligence › Activity shows it organized; Undo puts it back. Switch to Suggest mode and confirm nothing changes until Apply.
+13. **Background:** leave the app closed for a few hours, then check "Last sync" in Cloud sync and the Activity log.
+14. **Offline:** in airplane mode, create items in every area. Reconnect and they sync and get organized.
+15. **SOUND:** import an MP3 or M4A named "Artist - Title", play, seek, shuffle, repeat, open in Spotify. Artists and Albums group it. Ask Claude for a playlist: it only uses your tracks.
+16. **Claude:** Intelligence › Ask Claude replies and mentions items it used. Journal › Reflect keeps the reflection beside the entry without changing it. Creative › Second reader works. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
+17. **Look and motion:** no ripples, grey boxes or underlines on tap anywhere; tabs and segments show a dot; pages fade in smoothly on a mid-range phone.
+18. **Layout:** a small phone, a large phone and landscape. On a tablet, the side rail appears.
 
 Record each result in the table above with the device model and OS version.

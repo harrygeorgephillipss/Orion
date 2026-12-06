@@ -41,8 +41,9 @@ flutter build apk --release --dart-define=SUPABASE_URL=https://xxxx.supabase.co 
 
 ## Android specifics
 
-* Minimum Android 6.0 (API 23). Target SDK is Flutter's default (35).
-* Permissions are asked when first used: microphone (Voice Studio), camera (Visual Diary), notifications on Android 13+ (first reminder). Biometrics need no prompt.
+* Minimum Android 7.0 (API 24), required by the link-opening plugin. Target SDK is Flutter's default (35).
+* Permissions are asked when first used: microphone (Voice Studio, and speech recognition for spoken notes), camera (Visual Diary), notifications on Android 13+ (first reminder). Biometrics need no prompt.
+* The manifest declares `<queries>` for the speech recognition service and for opening https links (Android 11 package visibility).
 * `MainActivity` extends `FlutterFragmentActivity`, which biometric unlock needs.
 * Reminders use inexact alarms (`inexactAllowWhileIdle`) and may arrive a few minutes late. No exact-alarm permission is needed.
 * Some phones (Vivo, Xiaomi and others) stop background work aggressively. For reliable background sync, set EIDOS's battery setting to "No restrictions".

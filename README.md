@@ -6,29 +6,24 @@ EIDOS is one personal ecosystem for Harry's writing, sound, plans and memory. It
 
 ## What's inside
 
-| Module | What it does |
-|---|---|
-| **Home** | Greeting, today's journal page, tasks due today, next aspiration step, quick capture and all modules |
-| **Notes** | Notes with tags and pins |
-| **Vault** | Private notes behind Face ID / Touch ID / fingerprint / passcode; hidden from search |
-| **Journal** | One page a day, mood, Hinglish prompts, "Reflect with Claude" |
-| **Voice Studio** | Record and play AAC voice notes (plays on iPhone and Android alike) |
-| **Visual Diary** | Photos and short videos with a line about the moment |
-| **Planner** | Tasks with dates and reminders that fire on every device |
-| **Aspirations** | Goals, the reason behind them, milestones, Claude-suggested steps |
-| **Creative Studio** | Poems, stories, lyrics, scripts; Claude as honest second reader; reel beats and a teleprompter |
-| **SOUND** | Your own music library: import, play, tag by mood; follows you across devices |
-| **Claude** | "Ask Claude" chat plus Claude inside Journal, Aspirations and Creative Studio |
-| **Identity** | Who you are in your words; shared with Claude only if you allow it |
-| **Cloud sync** | End-to-end encrypted sync through your own Supabase project |
-| **Search** | One search across everything: words, `#tags`, `in:journal` |
+Five tabs, the same on Android and iPhone: **Home · Vault · Create · Plan · SOUND**, with Search, Intelligence and You on every tab.
 
-Detailed module design: [docs/MODULES.md](docs/MODULES.md).
+| Area | What it does |
+|---|---|
+| **Home** | Greeting, date and time, today's priorities, upcoming tasks, journal, active projects, recent notes and recordings, music, Claude status, quick capture. Widgets can be hidden and reordered. |
+| **Vault** | Notes, files (originals kept), links, collections, tags, favorites, pins, recently opened, connections between items. **Private** notes and **Wellbeing** sit behind Face ID / fingerprint and are never searched, organized or sent to Claude. |
+| **Create** | Journal (optional mood, prompts, milestones, Claude reflections kept beside your words), Voice Studio (record with pause, or speak a note that is transcribed), Visual Diary, Creative Studio (poems, stories, scripts, open mic and recitation notes, reel beats, teleprompter). |
+| **Plan** | Today, tasks (priorities, subtasks, repeats, reminders), habits, projects (ORION, FIREX and Auralis to start), calendar, weekly review. |
+| **SOUND** | Your own music: tracks, artists, albums, playlists (including ones Claude builds from your library), favorites, recent plays, shuffle and repeat, and links to open a track in Spotify, Apple Music or YouTube Music. |
+| **Intelligence** | Claude organizes new items in the background: tags, collections, projects, links and tasks. Choose Read, Suggest, Automatic or Execute; every change is logged with an undo. |
+| **You** | Identity with a Claude switch per section, cloud sync, security, Claude access, recovery, import from the web edition, appearance. |
+
+How each brief item stands: [docs/PHASES.md](docs/PHASES.md). Detailed module design: [docs/MODULES.md](docs/MODULES.md).
 
 ## Two editions, one identity
 
 * **The app** (this repository): Android and iPhone, offline-first. It has encrypted storage, Face ID and fingerprint unlock, real voice recording, reminders and background sync.
-* **The web edition**: [EIDOS on Claude](https://claude.ai/artifact/85uYfcSZZXEnBQwN2vpuwu). It has all thirteen modules, saved privately to your Claude account, so it works on any phone or laptop with no install. Claude, dictation and read-aloud are built in. It keeps backups as JSON files, which the app imports through **You › Import from the web edition**.
+* **The web edition**: [EIDOS on Claude](https://claude.ai/artifact/85uYfcSZZXEnBQwN2vpuwu). It has every area above, saved privately to your Claude account, so it works on any phone or laptop with no install. Claude, dictation and read-aloud are built in. It keeps backups as JSON files, which the app imports through **You › Import from the web edition**.
 
 ## How it is built
 

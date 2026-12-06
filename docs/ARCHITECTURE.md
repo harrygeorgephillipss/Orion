@@ -82,6 +82,26 @@ The losing side is always written to version history as well. Conflict copies ap
 | Background | WorkManager periodic job | Background App Refresh (`fetch`) |
 | Notifications | channel `eidos_reminders`, POST_NOTIFICATIONS on 13+ | permission asked on first reminder |
 | Permissions | manifest permissions, asked at first use | usage descriptions in Info.plist |
-| Minimum OS | Android 6.0 (API 23) | iOS 14.0 |
+| Minimum OS | Android 7.0 (API 24) | iOS 14.0 |
 
 All of these are set in `tool/configure_native.py`. The look, layout, wording, data and features are shared.
+
+## Claude organizer (0.2)
+
+`lib/core/organizer.dart` runs the brief's pipeline on the device:
+
+1. **Capture and save.** Every change a person makes goes to the encrypted local database first.
+2. **Queue.** `Store.onUserChange` hands eligible items (notes, files, links, voice, visual, creative; journal only if allowed) to a queue kept in the local database. Edits within 20 seconds coalesce. Items open in an editor wait.
+3. **Permission check.** Nothing runs while Claude is paused or not configured. Private, Identity, Wellbeing, activity and settings are never eligible.
+4. **Claude.** One request per item, without identity context, asking for a strict JSON answer.
+5. **Validation.** `parseSuggestion` keeps only known projects and item ids, normalizes tags, caps counts, and accepts a due date only in `YYYY-MM-DD` form when the item states it.
+6. **Update.** Read mode stores a summary only. Suggest mode waits for approval. Automatic adds tags and links, and fills collection and project only when empty. Execute may also re-file. Tasks get deterministic ids, so retries never duplicate them, and they never get a reminder on their own.
+7. **Activity log and undo.** Each step is an `activity` record holding the previous values and the created task ids.
+
+Idempotency: each item carries `org.fp`, a fingerprint of its content. Unchanged content is never sent twice. Failures retry with backoff (30 s, 1 min, 2 min, … up to an hour), and after five tries the failure is logged. The background task (WorkManager / Background App Refresh) organizes up to three items per run.
+
+Sync is end-to-end encrypted, so the server cannot organize anything: organizing happens on whichever device has the item, through that device's Claude route.
+
+## Seeds
+
+`lib/core/seeds.dart` creates ORION, FIREX, Auralis and the non-sensitive identity fields from the brief with `Store.seed`: version 1, an old timestamp and nothing to push. Any real edit from another device replaces a seed during sync without making a conflict copy.

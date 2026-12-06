@@ -10,6 +10,19 @@ import '../core/claude.dart';
 import '../core/media.dart';
 import '../core/record.dart';
 import 'common.dart';
+import 'minimal.dart';
+import 'vault.dart';
+
+Map<String, dynamic> newJournalData(String day) => {
+      'date': day,
+      'mood': '',
+      'prompt': '',
+      'body': '',
+      'tags': <String>[],
+      'milestone': false,
+      'listening': '',
+      'reflections': <Map<String, dynamic>>[],
+    };
 
 List<String> parseTags(String s) =>
     s.split(RegExp(r'[,\s]+')).map((t) => t.trim().replaceFirst('#', '')).where((t) => t.isNotEmpty).toSet().toList();
@@ -34,7 +47,7 @@ class NotesBody extends StatelessWidget {
         ActionRow(children: [
           FilledButton.icon(
             onPressed: () async {
-              final r = await svc.store.create(type, {'title': '', 'body': '', 'tags': <String>[], 'pinned': false});
+              final r = await svc.store.create(type, {'title': '', 'body': '', 'tags': <String>[], 'collection': '', 'pinned': false, 'favorite': false});
               if (c.mounted) await openRec(c, r);
             },
             icon: const Icon(Icons.add),
@@ -59,7 +72,7 @@ class NotesBody extends StatelessWidget {
           RecTile(
             rec: r,
             leading: Icon(r.data['pinned'] == true ? Icons.push_pin : (vault ? Icons.lock_outline : Icons.notes)),
-            subtitle: [fmtDay(r.updated), if (r.tags.isNotEmpty) r.tags.map((t) => '#$t').join(' ')].join(' · '),
+            subtitle: metaLine(r),
           ),
       ]);
     });
@@ -77,8 +90,9 @@ class NoteEditor extends StatefulWidget {
 class _NoteEditorState extends State<NoteEditor> {
   late final TextEditingController _title;
   late final TextEditingController _body;
-  late final TextEditingController _tags;
+  late final MetaController _meta;
   bool _pinned = false;
+  bool _favorite = false;
   Timer? _debounce;
 
   @override
@@ -87,18 +101,26 @@ class _NoteEditorState extends State<NoteEditor> {
     final r = svc.store.get(widget.id)!;
     _title = TextEditingController(text: r.title);
     _body = TextEditingController(text: r.body);
-    _tags = TextEditingController(text: r.tags.join(', '));
+    _meta = MetaController(r);
     _pinned = r.data['pinned'] == true;
+    _favorite = r.favorite;
+    if (r.type == RecType.vault) {
+      svc.organizer.openIds.add(widget.id);
+    } else {
+      editorOpened(widget.id);
+    }
   }
 
   Map<String, dynamic> _collect() {
     final cur = svc.store.get(widget.id);
+    final vault = cur?.type == RecType.vault;
     return {
       ...?cur?.data,
       'title': _title.text,
       'body': _body.text,
-      'tags': parseTags(_tags.text),
+      if (vault) 'tags': parseTags(_meta.tags.text) else ..._meta.collect(),
       'pinned': _pinned,
+      if (!vault) 'favorite': _favorite,
     };
   }
 
@@ -119,9 +141,10 @@ class _NoteEditorState extends State<NoteEditor> {
     final data = _collect();
     final id = widget.id;
     _save(data).then((_) => svc.store.discardIfEmpty(id));
+    editorClosed(id);
     _title.dispose();
     _body.dispose();
-    _tags.dispose();
+    _meta.dispose();
     super.dispose();
   }
 
@@ -133,6 +156,15 @@ class _NoteEditorState extends State<NoteEditor> {
       appBar: AppBar(
         title: Text(vault ? 'Vault note' : 'Note'),
         actions: [
+          if (!vault)
+            IconButton(
+              tooltip: _favorite ? 'Remove from favorites' : 'Favorite',
+              icon: Icon(_favorite ? Icons.star_rounded : Icons.star_outline_rounded),
+              onPressed: () {
+                setState(() => _favorite = !_favorite);
+                _changed();
+              },
+            ),
           IconButton(
             tooltip: _pinned ? 'Unpin' : 'Pin',
             icon: Icon(_pinned ? Icons.push_pin : Icons.push_pin_outlined),
@@ -162,12 +194,25 @@ class _NoteEditorState extends State<NoteEditor> {
             style: const TextStyle(fontSize: 17, height: 1.55),
             decoration: const InputDecoration(hintText: 'Start anywhere.', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _tags,
-            onChanged: (_) => _changed(),
-            decoration: const InputDecoration(hintText: 'Tags, separated by commas', prefixIcon: Icon(Icons.tag)),
-          ),
+          if (vault) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _meta.tags,
+              onChanged: (_) => _changed(),
+              decoration: const InputDecoration(hintText: 'Tags, separated by commas', prefixIcon: Icon(Icons.tag, size: 20)),
+            ),
+          ] else ...[
+            MetaFields(controller: _meta, onChanged: _changed),
+            if (rec?.data['org'] is Map && '${(rec!.data['org'] as Map)['summary'] ?? ''}'.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'Claude: ${(rec!.data['org'] as Map)['summary']}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13.5),
+                ),
+              ),
+            ConnectionsSection(id: widget.id),
+          ],
         ]),
       ),
     );
@@ -255,7 +300,7 @@ class JournalBody extends StatelessWidget {
     final existing = svc.store.list(RecType.journal).where((r) => r.data['date'] == key);
     final r = existing.isNotEmpty
         ? existing.first
-        : await svc.store.create(RecType.journal, {'date': key, 'mood': '', 'prompt': '', 'body': ''});
+        : await svc.store.create(RecType.journal, newJournalData(key));
     if (c.mounted) await openRec(c, r);
   }
 
@@ -276,7 +321,8 @@ class JournalBody extends StatelessWidget {
             leading: const Icon(Icons.menu_book_outlined),
             subtitle: [
               _dateLabel(r),
-              if ('${r.data['mood']}'.isNotEmpty) '${r.data['mood']}',
+              if (r.data['milestone'] == true) 'Milestone',
+              if ('${r.data['mood'] ?? ''}'.isNotEmpty) '${r.data['mood']}',
             ].join(' · '),
           ),
       ]);
@@ -299,8 +345,11 @@ class JournalEditor extends StatefulWidget {
 
 class _JournalEditorState extends State<JournalEditor> {
   late final TextEditingController _body;
+  late final TextEditingController _tags;
+  late final TextEditingController _listening;
   String _mood = '';
   String _prompt = '';
+  bool _milestone = false;
   Timer? _debounce;
   int _p = DateTime.now().day % journalPrompts.length;
 
@@ -309,11 +358,23 @@ class _JournalEditorState extends State<JournalEditor> {
     super.initState();
     final r = svc.store.get(widget.id)!;
     _body = TextEditingController(text: r.body);
+    _tags = TextEditingController(text: r.tags.join(', '));
+    _listening = TextEditingController(text: '${r.data['listening'] ?? ''}');
     _mood = '${r.data['mood'] ?? ''}';
     _prompt = '${r.data['prompt'] ?? ''}';
+    _milestone = r.data['milestone'] == true;
+    svc.organizer.openIds.add(widget.id);
   }
 
-  Map<String, dynamic> _collect() => {...?svc.store.get(widget.id)?.data, 'body': _body.text, 'mood': _mood, 'prompt': _prompt};
+  Map<String, dynamic> _collect() => {
+        ...?svc.store.get(widget.id)?.data,
+        'body': _body.text,
+        'mood': _mood,
+        'prompt': _prompt,
+        'milestone': _milestone,
+        'tags': parseTags(_tags.text),
+        'listening': _listening.text.trim(),
+      };
 
   Future<void> _save(Map<String, dynamic> d) async {
     final cur = svc.store.get(widget.id);
@@ -332,8 +393,23 @@ class _JournalEditorState extends State<JournalEditor> {
     final d = _collect();
     final id = widget.id;
     _save(d).then((_) => svc.store.discardIfEmpty(id));
+    svc.organizer.openIds.remove(id);
     _body.dispose();
+    _tags.dispose();
+    _listening.dispose();
     super.dispose();
+  }
+
+  Future<void> _keepReflection(String text) async {
+    await _save(_collect());
+    final cur = svc.store.get(widget.id);
+    if (cur == null) return;
+    final list = [
+      ...((cur.data['reflections'] as List?) ?? const []).whereType<Map>(),
+      {'at': DateTime.now().millisecondsSinceEpoch, 'text': text},
+    ];
+    await svc.store.patch(widget.id, {'reflections': list}, reason: 'reflection');
+    if (mounted) toast(context, 'Kept beside your entry. Your words are unchanged.');
   }
 
   @override
@@ -346,20 +422,19 @@ class _JournalEditorState extends State<JournalEditor> {
       body: SafeArea(
         top: false,
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
-          Text('How was today?', style: TextStyle(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final m in _moods)
-              ChoiceChip(
-                label: Text(m),
-                selected: _mood == m,
-                onSelected: (v) {
-                  setState(() => _mood = v ? m : '');
-                  _changed();
-                },
-              ),
-          ]),
-          const SizedBox(height: 18),
+          if (svc.organizer.trackMood) ...[
+            Text('How was today?', style: TextStyle(color: cs.onSurfaceVariant)),
+            DotChoice<String>(
+              options: _moods,
+              selected: _mood.isEmpty ? null : _mood,
+              allowNone: true,
+              onChanged: (v) {
+                setState(() => _mood = v ?? '');
+                _changed();
+              },
+            ),
+            const SizedBox(height: 14),
+          ],
           Panel(
             onTap: () {
               setState(() {
@@ -384,20 +459,57 @@ class _JournalEditorState extends State<JournalEditor> {
             decoration: const InputDecoration(hintText: 'Dear diary…', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
           ),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: () {
-              if (_body.text.trim().isEmpty) {
-                toast(context, 'Write a little first.');
-                return;
-              }
-              showClaudeSheet(
-                context,
-                title: 'Claude reflects',
-                run: () => svc.claude.ask(system: Prompts.journalReflect, turns: [ChatTurn('user', _body.text)], maxTokens: 400),
-              );
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: () {
+                if (_body.text.trim().isEmpty) {
+                  toast(context, 'Write a little first.');
+                  return;
+                }
+                showClaudeSheet(
+                  context,
+                  title: 'Claude reflects',
+                  run: () => svc.claude.ask(system: Prompts.journalReflect, turns: [ChatTurn('user', _body.text)], maxTokens: 400),
+                  useLabel: 'Keep this beside my entry',
+                  onUse: _keepReflection,
+                );
+              },
+              icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+              label: const Text('Reflect'),
+            ),
+          ),
+          StoreBuilder(builder: (c) {
+            final refl = ((svc.store.get(widget.id)?.data['reflections'] as List?) ?? const []).whereType<Map>().toList();
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final x in refl)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Panel(
+                    child: Text(
+                      'Claude · ${fmtDay(DateTime.fromMillisecondsSinceEpoch(((x['at'] as num?) ?? 0).toInt()))}\n${x['text']}',
+                      style: const TextStyle(height: 1.5),
+                    ),
+                  ),
+                ),
+            ]);
+          }),
+          const SizedBox(height: 18),
+          DotToggle(
+            label: 'Personal milestone',
+            value: _milestone,
+            onChanged: (v) {
+              setState(() => _milestone = v);
+              _changed();
             },
-            icon: const Icon(Icons.auto_awesome_outlined),
-            label: const Text('Reflect with Claude'),
+          ),
+          const SizedBox(height: 8),
+          TextField(controller: _tags, onChanged: (_) => _changed(), decoration: const InputDecoration(hintText: 'Tags', prefixIcon: Icon(Icons.tag, size: 20))),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _listening,
+            onChanged: (_) => _changed(),
+            decoration: const InputDecoration(hintText: 'Listening to', prefixIcon: Icon(Icons.music_note_outlined, size: 20)),
           ),
         ]),
       ),

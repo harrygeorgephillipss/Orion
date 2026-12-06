@@ -1,6 +1,6 @@
 import 'package:eidos/ui/common.dart';
+import 'package:eidos/ui/minimal.dart';
 import 'package:eidos/ui/theme.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,14 +24,46 @@ void main() {
     expect(find.byType(EidosMark), findsOneWidget);
   });
 
-  testWidgets('segments are Material on Android and Cupertino on iOS', (t) async {
-    Widget seg() => AdaptiveSegments<int>(values: const [0, 1], labels: const ['Notes', 'Journal'], selected: 0, onChanged: (_) {});
+  testWidgets('dot tabs select by colour and a dot, with no Material selection boxes', (t) async {
+    var selected = 0;
+    await t.pumpWidget(host(StatefulBuilder(
+      builder: (c, set) => DotTabs(labels: const ['Notes', 'Journal'], selected: selected, onChanged: (i) => set(() => selected = i)),
+    )));
+    expect(find.byType(SegmentedButton<int>), findsNothing);
+    expect(find.byType(InkWell), findsNothing);
+    await t.tap(find.text('Journal'));
+    await t.pumpAndSettle();
+    expect(selected, 1);
+  });
 
-    await t.pumpWidget(host(seg()));
-    expect(find.byType(SegmentedButton<int>), findsOneWidget);
+  testWidgets('dot choices can be cleared when allowed', (t) async {
+    String? mood = 'Good';
+    await t.pumpWidget(host(StatefulBuilder(
+      builder: (c, set) => DotChoice<String>(options: const ['Low', 'Good'], selected: mood, allowNone: true, onChanged: (v) => set(() => mood = v)),
+    )));
+    await t.tap(find.text('Good'));
+    await t.pumpAndSettle();
+    expect(mood, isNull);
+    await t.tap(find.text('Low'));
+    await t.pumpAndSettle();
+    expect(mood, 'Low');
+  });
 
-    await t.pumpWidget(host(seg(), platform: TargetPlatform.iOS));
-    expect(find.byType(CupertinoSlidingSegmentedControl<int>), findsOneWidget);
+  testWidgets('round check animates first and reports after', (t) async {
+    bool? got;
+    await t.pumpWidget(host(RoundCheck(value: false, onChanged: (v) => got = v)));
+    await t.tap(find.byType(RoundCheck));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(got, isNull);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(got, isTrue);
+    await t.pumpAndSettle();
+  });
+
+  test('the theme draws no ripples', () {
+    expect(EidosTheme.dark().splashFactory, NoSplash.splashFactory);
+    expect(EidosTheme.dark().highlightColor, Colors.transparent);
+    expect(EidosTheme.dark().navigationBarTheme.indicatorColor, Colors.transparent);
   });
 
   testWidgets('empty states show their text', (t) async {

@@ -1,12 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-import '../core/claude.dart';
+import '../core/conflict.dart';
 import '../core/notify.dart';
 import '../core/record.dart';
 import 'common.dart';
+import 'minimal.dart';
+import 'theme.dart';
 
 /// Date and time picker that follows each platform's convention.
 Future<DateTime?> pickDateTime(BuildContext c, DateTime initial, {bool withTime = true}) async {
@@ -71,6 +71,48 @@ Future<void> reconcileReminders() async {
 
 // =================================================================== Planner
 
+const priorities = ['high', 'normal', 'low'];
+const repeats = ['none', 'daily', 'weekly', 'monthly'];
+
+String repeatLabel(String r) => switch (r) {
+      'daily' => 'Every day',
+      'weekly' => 'Every week',
+      'monthly' => 'Every month',
+      _ => 'Once',
+    };
+
+int _prioRank(Rec r) => switch (r.data['priority']) { 'high' => 0, 'low' => 2, _ => 1 };
+
+/// Marks a task done or open. A repeating task gets its next occurrence,
+/// created once (its id comes from the task and the next date).
+Future<void> toggleTask(String id, bool done) async {
+  final r = svc.store.get(id);
+  if (r == null) return;
+  await svc.store.patch(id, {'done': done, 'doneAt': done ? DateTime.now().millisecondsSinceEpoch : null});
+  final rep = '${r.data['repeat'] ?? 'none'}';
+  final due = taskDue(r);
+  if (done && rep != 'none' && due != null) {
+    final next = switch (rep) {
+      'daily' => DateTime(due.year, due.month, due.day + 1, due.hour, due.minute),
+      'weekly' => DateTime(due.year, due.month, due.day + 7, due.hour, due.minute),
+      _ => DateTime(due.year, due.month + 1, due.day, due.hour, due.minute),
+    };
+    final nid = 'task-${fingerprintOf({'from': id, 'due': next.millisecondsSinceEpoch})}';
+    if (svc.store.get(nid) == null) {
+      final subs = [
+        for (final s in (r.data['subtasks'] as List? ?? const []))
+          if (s is Map) {...s.cast<String, dynamic>(), 'done': false},
+      ];
+      await svc.store.create(
+        RecType.task,
+        {...r.data, 'due': next.millisecondsSinceEpoch, 'done': false, 'doneAt': null, 'subtasks': subs},
+        id: nid,
+      );
+    }
+  }
+  await reconcileReminders();
+}
+
 class PlannerBody extends StatelessWidget {
   const PlannerBody({super.key});
 
@@ -78,33 +120,31 @@ class PlannerBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return StoreBuilder(builder: (c) {
       final now = DateTime.now();
-      final endToday = DateTime(now.year, now.month, now.day, 23, 59, 59);
       final all = svc.store.list(RecType.task);
       final open = all.where((r) => r.data['done'] != true).toList()
-        ..sort((a, b) => (taskDue(a) ?? DateTime(9999)).compareTo(taskDue(b) ?? DateTime(9999)));
-      final overdue = open.where((r) => taskDue(r) != null && taskDue(r)!.isBefore(now)).toList();
-      final today = open.where((r) => taskDue(r) != null && !taskDue(r)!.isBefore(now) && !taskDue(r)!.isAfter(endToday)).toList();
-      final later = open.where((r) => taskDue(r) != null && taskDue(r)!.isAfter(endToday)).toList();
+        ..sort((a, b) {
+          final p = _prioRank(a).compareTo(_prioRank(b));
+          return p != 0 ? p : (taskDue(a) ?? DateTime(9999)).compareTo(taskDue(b) ?? DateTime(9999));
+        });
+      final overdue = open.where((r) => taskDue(r)?.isBefore(now) ?? false).toList();
+      final scheduled = open.where((r) => taskDue(r) != null && !taskDue(r)!.isBefore(now)).toList()
+        ..sort((a, b) => taskDue(a)!.compareTo(taskDue(b)!));
       final anytime = open.where((r) => taskDue(r) == null).toList();
       final done = all.where((r) => r.data['done'] == true).toList()
         ..sort((a, b) => ((b.data['doneAt'] as num?) ?? 0).compareTo((a.data['doneAt'] as num?) ?? 0));
 
-      Widget group(String title, List<Rec> items) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SectionTitle('$title · ${items.length}'),
-            for (final r in items) TaskTile(rec: r),
-          ]);
+      List<Widget> group(String title, List<Rec> items) => [QuietHeader('$title · ${items.length}'), for (final r in items) TaskTile(rec: r)];
 
-      return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+      return ListView(padding: const EdgeInsets.only(bottom: 40), children: [
         ActionRow(children: [
-          FilledButton.icon(onPressed: () => showTaskSheet(c), icon: const Icon(Icons.add_task), label: const Text('New task')),
+          FilledButton.icon(onPressed: () => showTaskSheet(c), icon: const Icon(Icons.add, size: 20), label: const Text('New task')),
         ]),
         if (all.isEmpty)
-          const EmptyHint(icon: Icons.event_note_outlined, title: 'Nothing planned', text: 'Tasks with a time can remind you on every device.'),
-        if (overdue.isNotEmpty) group('Overdue', overdue),
-        if (today.isNotEmpty) group('Today', today),
-        if (later.isNotEmpty) group('Upcoming', later),
-        if (anytime.isNotEmpty) group('Anytime', anytime),
-        if (done.isNotEmpty) group('Done', done.take(10).toList()),
+          const EmptyHint(icon: Icons.check_circle_outline, title: 'Nothing planned', text: 'Claude also finds tasks in your notes and voice notes.'),
+        if (overdue.isNotEmpty) ...group('Overdue', overdue),
+        if (scheduled.isNotEmpty) ...group('Scheduled', scheduled),
+        if (anytime.isNotEmpty) ...group('Anytime', anytime),
+        if (done.isNotEmpty) ...group('Done', done.take(15).toList()),
       ]);
     });
   }
@@ -114,49 +154,79 @@ class TaskTile extends StatelessWidget {
   const TaskTile({super.key, required this.rec});
   final Rec rec;
 
-  Future<void> _toggle() async {
-    final done = rec.data['done'] != true;
-    await svc.store.patch(rec.id, {'done': done, 'doneAt': done ? DateTime.now().millisecondsSinceEpoch : null});
-    await reconcileReminders();
-  }
-
   @override
   Widget build(BuildContext context) {
     final due = taskDue(rec);
     final done = rec.data['done'] == true;
     final cs = Theme.of(context).colorScheme;
-    return ListTile(
-      leading: Checkbox.adaptive(value: done, onChanged: (_) => _toggle()),
-      title: Text(
-        rec.displayTitle,
-        style: done ? TextStyle(decoration: TextDecoration.lineThrough, color: cs.onSurfaceVariant) : null,
+    final subs = (rec.data['subtasks'] as List?)?.whereType<Map>().toList() ?? const <Map>[];
+    final late = due != null && !done && due.isBefore(DateTime.now());
+    final pr = '${rec.data['priority'] ?? 'normal'}';
+    final project = rec.project == null ? null : svc.store.get(rec.project!);
+    final sub = [
+      if (due != null) fmtWhen(due),
+      if ('${rec.data['repeat'] ?? 'none'}' != 'none') repeatLabel('${rec.data['repeat']}').toLowerCase(),
+      if (subs.isNotEmpty) '${subs.where((s) => s['done'] == true).length}/${subs.length} subtasks',
+      if (project != null && !project.deleted) project.displayTitle,
+      if (rec.data['remind'] == true && !done) 'reminder on',
+    ].join(' · ');
+    return Row(children: [
+      const SizedBox(width: 8),
+      RoundCheck(value: done, label: 'Done: ${rec.displayTitle}', onChanged: (v) => toggleTask(rec.id, v)),
+      Expanded(
+        child: Pressable(
+          scale: 0.99,
+          onTap: () => showTaskSheet(context, rec: rec),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, 10, 20, 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                if (pr != 'normal' && !done)
+                  Container(
+                    width: 6,
+                    height: 6,
+                    margin: const EdgeInsets.only(right: 8),
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: pr == 'high' ? cs.error : cs.onSurfaceVariant),
+                  ),
+                Expanded(
+                  child: AnimatedDefaultTextStyle(
+                    duration: kCalm,
+                    curve: kEase,
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w500,
+                      color: done ? cs.onSurfaceVariant : cs.onSurface,
+                      decoration: done ? TextDecoration.lineThrough : TextDecoration.none,
+                    ),
+                    child: Text(rec.displayTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ]),
+              if (sub.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: late ? cs.error : cs.onSurfaceVariant)),
+                ),
+            ]),
+          ),
+        ),
       ),
-      subtitle: Text(
-        [
-          if (due != null) fmtWhen(due),
-          if (rec.data['remind'] == true && !done) 'reminder on',
-          if ('${rec.data['notes'] ?? ''}'.trim().isNotEmpty) '${rec.data['notes']}'.trim(),
-        ].join(' · '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: due != null && !done && due.isBefore(DateTime.now()) ? cs.error : cs.onSurfaceVariant),
-      ),
-      onTap: () => showTaskSheet(context, rec: rec),
-    );
+    ]);
   }
 }
 
-Future<void> showTaskSheet(BuildContext c, {Rec? rec}) => showModalBottomSheet<void>(
+Future<void> showTaskSheet(BuildContext c, {Rec? rec, String? project, DateTime? due}) => showModalBottomSheet<void>(
       context: c,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => _TaskSheet(rec: rec),
+      builder: (_) => _TaskSheet(rec: rec, project: project, due: due),
     );
 
 class _TaskSheet extends StatefulWidget {
-  const _TaskSheet({this.rec});
+  const _TaskSheet({this.rec, this.project, this.due});
   final Rec? rec;
+  final String? project;
+  final DateTime? due;
 
   @override
   State<_TaskSheet> createState() => _TaskSheetState();
@@ -165,8 +235,13 @@ class _TaskSheet extends StatefulWidget {
 class _TaskSheetState extends State<_TaskSheet> {
   late final TextEditingController _title = TextEditingController(text: widget.rec?.title ?? '');
   late final TextEditingController _notes = TextEditingController(text: '${widget.rec?.data['notes'] ?? ''}');
+  final TextEditingController _newSub = TextEditingController();
   DateTime? _due;
   bool _remind = false;
+  String _priority = 'normal';
+  String _repeat = 'none';
+  String? _project;
+  List<Map<String, dynamic>> _subs = [];
 
   @override
   void initState() {
@@ -175,6 +250,13 @@ class _TaskSheetState extends State<_TaskSheet> {
     if (r != null) {
       _due = taskDue(r);
       _remind = r.data['remind'] == true;
+      _priority = '${r.data['priority'] ?? 'normal'}';
+      _repeat = '${r.data['repeat'] ?? 'none'}';
+      _project = r.project;
+      _subs = ((r.data['subtasks'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    } else {
+      _project = widget.project;
+      _due = widget.due;
     }
   }
 
@@ -182,6 +264,7 @@ class _TaskSheetState extends State<_TaskSheet> {
   void dispose() {
     _title.dispose();
     _notes.dispose();
+    _newSub.dispose();
     super.dispose();
   }
 
@@ -201,6 +284,10 @@ class _TaskSheetState extends State<_TaskSheet> {
       'notes': _notes.text.trim(),
       'due': _due?.millisecondsSinceEpoch,
       'remind': _remind && _due != null,
+      'priority': _priority,
+      'repeat': _due == null ? 'none' : _repeat,
+      'project': _project,
+      'subtasks': _subs,
       'done': widget.rec?.data['done'] == true,
     };
     if (widget.rec == null) {
@@ -212,55 +299,123 @@ class _TaskSheetState extends State<_TaskSheet> {
     if (mounted) Navigator.pop(context);
   }
 
+  Future<void> _pickProject() async {
+    final projects = svc.store.list(RecType.project).where((r) => r.data['status'] != 'archived').toList();
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => ListView(shrinkWrap: true, children: [
+        QuietTile(title: 'No project', onTap: () => Navigator.pop(ctx, '')),
+        for (final p in projects) QuietTile(title: p.displayTitle, onTap: () => Navigator.pop(ctx, p.id)),
+      ]),
+    );
+    if (chosen != null && mounted) setState(() => _project = chosen.isEmpty ? null : chosen);
+  }
+
+  void _addSub() {
+    final t = _newSub.text.trim();
+    if (t.isEmpty) return;
+    setState(() => _subs.add({'text': t, 'done': false}));
+    _newSub.clear();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final pr = _project == null ? null : svc.store.get(_project!);
+    final src = widget.rec?.data['source'];
+    final from = src is Map && src['by'] == 'claude' && src['from'] is String ? svc.store.get(src['from'] as String) : null;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(widget.rec == null ? 'New task' : 'Task', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 14),
-        TextField(controller: _title, autofocus: widget.rec == null, decoration: const InputDecoration(hintText: 'What needs doing?')),
-        const SizedBox(height: 10),
-        TextField(controller: _notes, maxLines: 3, minLines: 1, decoration: const InputDecoration(hintText: 'Notes')),
-        const SizedBox(height: 10),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.schedule),
-          title: Text(_due == null ? 'No date' : fmtWhen(_due!)),
-          trailing: _due == null ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _due = null)),
-          onTap: () async {
-            final d = await pickDateTime(context, _due ?? DateTime.now().add(const Duration(hours: 1)));
-            if (d != null) setState(() => _due = d);
-          },
-        ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          value: _remind,
-          onChanged: _due == null ? null : (v) => setState(() => _remind = v),
-          title: const Text('Remind me'),
-          subtitle: Text(_due == null ? 'Pick a date first' : 'A notification at that time', style: TextStyle(color: cs.onSurfaceVariant)),
-        ),
-        const SizedBox(height: 10),
-        Row(children: [
-          if (widget.rec != null)
-            TextButton(
-              onPressed: () async {
-                await svc.store.delete(widget.rec!.id);
-                await Notifier.cancel(widget.rec!.id);
-                if (context.mounted) Navigator.pop(context);
-              },
-              child: Text('Delete', style: TextStyle(color: cs.error)),
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.86),
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), children: [
+          Text(widget.rec == null ? 'New task' : 'Task', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 14),
+          TextField(controller: _title, autofocus: widget.rec == null, decoration: const InputDecoration(hintText: 'What needs doing?')),
+          const SizedBox(height: 10),
+          TextField(controller: _notes, maxLines: 3, minLines: 1, decoration: const InputDecoration(hintText: 'Notes')),
+          const SizedBox(height: 4),
+          QuietTile(
+            leading: const Icon(Icons.schedule),
+            title: _due == null ? 'No date' : fmtWhen(_due!),
+            subtitle: 'Due',
+            trailing: _due == null ? null : IconButton(tooltip: 'Clear date', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _due = null)),
+            onTap: () async {
+              final d = await pickDateTime(context, _due ?? DateTime.now().add(const Duration(hours: 1)));
+              if (d != null) setState(() => _due = d);
+            },
+          ),
+          if (_due != null) ...[
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              value: _remind,
+              onChanged: (v) => setState(() => _remind = v),
+              title: const Text('Remind me'),
+              subtitle: Text('A notification at that time, on each of your devices', style: TextStyle(color: cs.onSurfaceVariant)),
             ),
-          const Spacer(),
-          FilledButton(onPressed: _save, child: const Text('Save')),
+            Text('Repeat', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
+            DotChoice<String>(options: repeats, selected: _repeat, labelOf: repeatLabel, onChanged: (v) => setState(() => _repeat = v ?? 'none')),
+          ],
+          const SizedBox(height: 10),
+          Text('Priority', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
+          DotChoice<String>(
+            options: priorities,
+            selected: _priority,
+            labelOf: (p) => '${p[0].toUpperCase()}${p.substring(1)}',
+            onChanged: (v) => setState(() => _priority = v ?? 'normal'),
+          ),
+          QuietTile(
+            leading: const Icon(Icons.workspaces_outline),
+            title: pr == null || pr.deleted ? 'No project' : pr.displayTitle,
+            subtitle: 'Project',
+            onTap: _pickProject,
+          ),
+          const SizedBox(height: 6),
+          Text('Subtasks', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
+          for (var i = 0; i < _subs.length; i++)
+            Row(children: [
+              RoundCheck(
+                value: _subs[i]['done'] == true,
+                label: '${_subs[i]['text']}',
+                onChanged: (v) {
+                  if (mounted && i < _subs.length) setState(() => _subs[i] = {..._subs[i], 'done': v});
+                },
+              ),
+              Expanded(child: Text('${_subs[i]['text']}')),
+              IconButton(tooltip: 'Remove', icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() => _subs.removeAt(i))),
+            ]),
+          Row(children: [
+            Expanded(child: TextField(controller: _newSub, onSubmitted: (_) => _addSub(), decoration: const InputDecoration(hintText: 'Add a subtask'))),
+            IconButton(tooltip: 'Add subtask', icon: const Icon(Icons.add), onPressed: _addSub),
+          ]),
+          if (from != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Text('Suggested by Claude from "${from.displayTitle}".', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
+            ),
+          const SizedBox(height: 14),
+          Row(children: [
+            if (widget.rec != null)
+              TextButton(
+                onPressed: () async {
+                  if (!await confirm(context, 'Move this task to trash?', 'You can restore it from You › Recovery.')) return;
+                  await svc.store.delete(widget.rec!.id);
+                  await Notifier.cancel(widget.rec!.id);
+                  if (context.mounted) Navigator.pop(context);
+                },
+                child: Text('Delete', style: TextStyle(color: cs.error)),
+              ),
+            const Spacer(),
+            FilledButton(onPressed: _save, child: const Text('Save')),
+          ]),
         ]),
-      ]),
+      ),
     );
   }
 }
 
-// =============================================================== Aspirations
+// ======================================================== project progress
 
 double progressOf(Rec r) {
   final ms = (r.data['milestones'] as List?) ?? const [];
@@ -275,218 +430,4 @@ Map<String, dynamic>? nextMilestone(Rec r) {
     if (m['done'] != true) return m.cast<String, dynamic>();
   }
   return null;
-}
-
-class AspirationsBody extends StatelessWidget {
-  const AspirationsBody({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return StoreBuilder(builder: (c) {
-      final list = svc.store.list(RecType.aspiration);
-      final cs = Theme.of(c).colorScheme;
-      return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-        ActionRow(children: [
-          FilledButton.icon(
-            onPressed: () async {
-              final r = await svc.store.create(RecType.aspiration, {'title': '', 'why': '', 'horizon': '', 'milestones': <Map<String, dynamic>>[]});
-              if (c.mounted) await openRec(c, r);
-            },
-            icon: const Icon(Icons.flag_outlined),
-            label: const Text('New aspiration'),
-          ),
-        ]),
-        if (list.isEmpty)
-          const EmptyHint(icon: Icons.flag_outlined, title: 'What are you reaching for?', text: 'A goal, the reason behind it, and the steps that get you there.'),
-        for (final r in list)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-            child: Panel(
-              onTap: () => openRec(c, r),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(r.displayTitle, style: Theme.of(c).textTheme.titleLarge),
-                if ('${r.data['why'] ?? ''}'.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text('${r.data['why']}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
-                ],
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(value: progressOf(r), minHeight: 6, color: cs.secondary, backgroundColor: cs.surfaceContainerHighest),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  [
-                    '${(progressOf(r) * 100).round()}%',
-                    if (nextMilestone(r) != null) 'Next: ${nextMilestone(r)!['text']}',
-                    if ('${r.data['horizon'] ?? ''}'.isNotEmpty) 'by ${r.data['horizon']}',
-                  ].join(' · '),
-                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
-                ),
-              ]),
-            ),
-          ),
-      ]);
-    });
-  }
-}
-
-class AspirationEditor extends StatefulWidget {
-  const AspirationEditor({super.key, required this.id});
-  final String id;
-
-  @override
-  State<AspirationEditor> createState() => _AspirationEditorState();
-}
-
-class _AspirationEditorState extends State<AspirationEditor> {
-  late final TextEditingController _title;
-  late final TextEditingController _why;
-  final TextEditingController _newStep = TextEditingController();
-  String _horizon = '';
-  List<Map<String, dynamic>> _ms = [];
-  Timer? _debounce;
-
-  @override
-  void initState() {
-    super.initState();
-    final r = svc.store.get(widget.id)!;
-    _title = TextEditingController(text: r.title);
-    _why = TextEditingController(text: '${r.data['why'] ?? ''}');
-    _horizon = '${r.data['horizon'] ?? ''}';
-    _ms = ((r.data['milestones'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
-  }
-
-  Map<String, dynamic> _collect() => {
-        ...?svc.store.get(widget.id)?.data,
-        'title': _title.text,
-        'why': _why.text,
-        'horizon': _horizon,
-        'milestones': _ms,
-      };
-
-  Future<void> _save(Map<String, dynamic> d) async {
-    final cur = svc.store.get(widget.id);
-    if (cur == null || cur.deleted) return;
-    await svc.store.edit(widget.id, d);
-  }
-
-  void _changed() {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
-  }
-
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    final d = _collect();
-    final id = widget.id;
-    _save(d).then((_) => svc.store.discardIfEmpty(id));
-    _title.dispose();
-    _why.dispose();
-    _newStep.dispose();
-    super.dispose();
-  }
-
-  void _addStep(String text) {
-    final t = text.trim();
-    if (t.isEmpty) return;
-    setState(() => _ms.add({'text': t, 'done': false}));
-    _changed();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final done = _ms.where((m) => m['done'] == true).length;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Aspiration'), actions: editorActions(context, widget.id)),
-      body: SafeArea(
-        top: false,
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
-          TextField(
-            controller: _title,
-            onChanged: (_) => _changed(),
-            style: Theme.of(context).textTheme.headlineSmall,
-            decoration: const InputDecoration(hintText: 'I want to…', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
-          ),
-          TextField(controller: _why, onChanged: (_) => _changed(), maxLines: null, decoration: const InputDecoration(hintText: 'Why it matters to me')),
-          const SizedBox(height: 10),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event_outlined),
-            title: Text(_horizon.isEmpty ? 'No target date' : 'By $_horizon'),
-            onTap: () async {
-              final d = await pickDateTime(context, DateTime.tryParse(_horizon) ?? DateTime.now().add(const Duration(days: 90)), withTime: false);
-              if (d != null) {
-                setState(() => _horizon = dayKey(d));
-                _changed();
-              }
-            },
-          ),
-          SectionTitle(
-            'Milestones · $done of ${_ms.length}',
-            trailing: TextButton.icon(
-              onPressed: () {
-                if (_title.text.trim().isEmpty) {
-                  toast(context, 'Name the aspiration first.');
-                  return;
-                }
-                showClaudeSheet(
-                  context,
-                  title: 'Suggested milestones',
-                  run: () => svc.claude.ask(
-                    system: Prompts.milestones,
-                    turns: [ChatTurn('user', 'Aspiration: ${_title.text}\nWhy: ${_why.text}\nTarget: $_horizon')],
-                    maxTokens: 400,
-                  ),
-                  useLabel: 'Add these milestones',
-                  onUse: (t) {
-                    for (final line in t.split('\n')) {
-                      _addStep(line.replaceFirst(RegExp(r'^[\s\-\*\d\.\)]+'), ''));
-                    }
-                  },
-                );
-              },
-              icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: const Text('Ask Claude'),
-            ),
-          ),
-          LinearProgressIndicator(value: _ms.isEmpty ? 0 : done / _ms.length, color: cs.secondary, backgroundColor: cs.surfaceContainerHighest),
-          for (var i = 0; i < _ms.length; i++)
-            CheckboxListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _ms[i]['done'] == true,
-              title: Text('${_ms[i]['text']}'),
-              secondary: IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () {
-                  setState(() => _ms.removeAt(i));
-                  _changed();
-                },
-              ),
-              onChanged: (v) {
-                setState(() => _ms[i] = {..._ms[i], 'done': v == true});
-                _changed();
-              },
-            ),
-          Row(children: [
-            Expanded(child: TextField(controller: _newStep, decoration: const InputDecoration(hintText: 'Add a milestone'), onSubmitted: (v) {
-              _addStep(v);
-              _newStep.clear();
-            })),
-            const SizedBox(width: 8),
-            IconButton.filled(
-              onPressed: () {
-                _addStep(_newStep.text);
-                _newStep.clear();
-              },
-              icon: const Icon(Icons.add),
-            ),
-          ]),
-        ]),
-      ),
-    );
-  }
 }

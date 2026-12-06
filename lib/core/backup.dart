@@ -18,13 +18,16 @@ class ImportReport {
 typedef Mapped = ({String type, Map<String, dynamic> data});
 
 /// Maps one web record to the app's shape, or null when it cannot come across:
-/// Vault items (encrypted with the web passphrase) and media records (photos,
-/// videos, music and recordings live in the web edition's storage).
+/// Private and Wellbeing items (encrypted with the web passphrase), activity and
+/// settings (per edition), and media records whose files live in the web
+/// edition's storage (photos, videos, music, recordings, files, playlists).
 Mapped? mapWebRecord(Map<String, dynamic> r) {
   final type = r['type'];
   final raw = r['data'];
   if (type is! String || raw is! Map) return null;
-  final d = Map<String, dynamic>.from(raw)..remove('media');
+  final d = Map<String, dynamic>.from(raw)
+    ..remove('media')
+    ..remove('org');
   switch (type) {
     case RecType.note:
     case RecType.journal:
@@ -32,16 +35,16 @@ Mapped? mapWebRecord(Map<String, dynamic> r) {
     case RecType.aspiration:
     case RecType.creation:
     case RecType.chat:
+    case RecType.link:
+    case RecType.project:
+    case RecType.habit:
       return (type: type, data: d);
     case RecType.identity:
-      d['shareWithClaude'] = d.remove('share') == true;
+      if (d.containsKey('share')) d['shareWithClaude'] = d.remove('share') == true;
       return (type: type, data: d);
     case RecType.voice:
       if (raw['media'] != null) return null;
-      return (
-        type: RecType.note,
-        data: {'title': d['title'] ?? 'Voice note', 'body': d['text'] ?? '', 'tags': ['voice'], 'pinned': false},
-      );
+      return (type: RecType.voice, data: {'title': d['title'] ?? 'Voice note', 'text': d['text'] ?? '', 'tags': d['tags'] ?? <String>[]});
   }
   return null;
 }
@@ -52,7 +55,20 @@ Future<ImportReport> importWebBackup(Store store, String json) async {
     throw const FormatException('This is not an EIDOS backup file.');
   }
   final rep = ImportReport();
-  for (final raw in j['records'] as List) {
+  // Imported items were organized in the web edition already; do not queue
+  // them for Claude again.
+  final hook = store.onUserChange;
+  store.onUserChange = null;
+  try {
+    await _importAll(store, j['records'] as List, rep);
+  } finally {
+    store.onUserChange = hook;
+  }
+  return rep;
+}
+
+Future<void> _importAll(Store store, List records, ImportReport rep) async {
+  for (final raw in records) {
     if (raw is! Map) continue;
     final r = Map<String, dynamic>.from(raw);
     final id = r['id'];
@@ -75,5 +91,4 @@ Future<ImportReport> importWebBackup(Store store, String json) async {
       rep.skipped++;
     }
   }
-  return rep;
 }

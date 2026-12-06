@@ -5,9 +5,12 @@ import 'package:intl/intl.dart';
 import '../core/record.dart';
 import '../core/services.dart';
 import 'library.dart';
+import 'minimal.dart';
 import 'plan.dart';
+import 'projects.dart';
 import 'settings.dart';
 import 'studio.dart';
+import 'vault.dart';
 
 Services get svc => Services.I;
 
@@ -88,12 +91,11 @@ class Panel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: cs.outline)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(onTap: onTap, child: Padding(padding: padding, child: child)),
+    final box = DecoratedBox(
+      decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(22)),
+      child: Padding(padding: padding, child: child),
     );
+    return onTap == null ? box : Pressable(scale: 0.985, onTap: onTap, child: box);
   }
 }
 
@@ -104,9 +106,14 @@ class SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 22, 12, 8),
+        padding: const EdgeInsets.fromLTRB(20, 24, 12, 6),
         child: Row(children: [
-          Expanded(child: Text(text, style: Theme.of(context).textTheme.titleMedium)),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          ),
           if (trailing != null) trailing!,
         ]),
       );
@@ -125,9 +132,9 @@ class EmptyHint extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 40, color: cs.onSurfaceVariant),
+        Icon(icon, size: 30, color: cs.onSurfaceVariant.withValues(alpha: 0.6)),
         const SizedBox(height: 14),
-        Text(title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+        Text(title, style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
         const SizedBox(height: 6),
         Text(text, style: TextStyle(color: cs.onSurfaceVariant), textAlign: TextAlign.center),
         if (action != null) ...[const SizedBox(height: 18), action!],
@@ -159,54 +166,28 @@ class RecTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return ListTile(
+    return QuietTile(
       leading: leading,
-      title: Text(rec.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [
-          if (rec.isConflictCopy) 'Conflict copy',
-          subtitle ?? fmtDay(rec.updated),
-          if (rec.dirty && svc.sync.keyReady) 'not synced yet',
-        ].join(' · '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: rec.isConflictCopy ? cs.secondary : cs.onSurfaceVariant),
-      ),
+      title: rec.displayTitle,
+      subtitle: [
+        if (rec.isConflictCopy) 'Conflict copy',
+        if (rec.favorite) '★',
+        subtitle ?? fmtDay(rec.updated),
+        if (rec.dirty && svc.sync.keyReady) 'not synced yet',
+      ].join(' · '),
+      subtitleColor: rec.isConflictCopy ? cs.secondary : null,
       trailing: trailing,
       onTap: onTap ?? () => openRec(context, rec),
     );
   }
 }
 
-class AdaptiveSegments<T extends Object> extends StatelessWidget {
-  const AdaptiveSegments({super.key, required this.values, required this.labels, required this.selected, required this.onChanged});
-  final List<T> values;
-  final List<String> labels;
-  final T selected;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    if (isCupertino(context)) {
-      return CupertinoSlidingSegmentedControl<T>(
-        groupValue: selected,
-        children: {
-          for (var i = 0; i < values.length; i++)
-            values[i]: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), child: Text(labels[i])),
-        },
-        onValueChanged: (v) {
-          if (v != null) onChanged(v);
-        },
-      );
-    }
-    return SegmentedButton<T>(
-      showSelectedIcon: false,
-      segments: [for (var i = 0; i < values.length; i++) ButtonSegment<T>(value: values[i], label: Text(labels[i]))],
-      selected: {selected},
-      onSelectionChanged: (s) => onChanged(s.first),
-    );
-  }
-}
+/// Item metadata line: collection, tags and date.
+String metaLine(Rec r) => [
+      if (r.collection.isNotEmpty) r.collection,
+      if (r.tags.isNotEmpty) r.tags.take(3).map((t) => '#$t').join(' '),
+      fmtDay(r.updated),
+    ].join(' · ');
 
 Widget _dialogAction(BuildContext c, String label, VoidCallback onPressed, {bool destructive = false, bool primary = false}) {
   if (isCupertino(c)) {
@@ -338,37 +319,39 @@ Future<void> openRec(BuildContext c, Rec r) async {
   switch (r.type) {
     case RecType.note:
       page = NoteEditor(id: r.id);
-      break;
     case RecType.vault:
       page = VaultGate(child: NoteEditor(id: r.id));
-      break;
+    case RecType.wellbeing:
+      page = const VaultGate(child: WellbeingPage());
     case RecType.journal:
       page = JournalEditor(id: r.id);
-      break;
     case RecType.visual:
       page = VisualViewer(id: r.id);
-      break;
     case RecType.voice:
-      page = const ModulePage(title: 'Voice Studio', body: VoiceBody());
-      break;
+      page = VoiceEditor(id: r.id);
     case RecType.track:
       page = const ModulePage(title: 'SOUND', body: SoundBody());
-      break;
+    case RecType.playlist:
+      page = PlaylistPage(id: r.id);
     case RecType.task:
-      page = const ModulePage(title: 'Planner', body: PlannerBody());
-      break;
+      return showTaskSheet(c, rec: r);
+    case RecType.habit:
+      return showHabitSheet(c, rec: r);
+    case RecType.project:
+      page = ProjectEditor(id: r.id);
     case RecType.aspiration:
-      page = AspirationEditor(id: r.id);
-      break;
+      final p = svc.store.get('project-${r.id}');
+      page = p == null ? HistoryPage(id: r.id) : ProjectEditor(id: p.id);
+    case RecType.doc:
+      page = DocViewer(id: r.id);
+    case RecType.link:
+      page = LinkEditor(id: r.id);
     case RecType.creation:
       page = CreationEditor(id: r.id);
-      break;
     case RecType.chat:
       page = AskPage(chatId: r.id);
-      break;
     case RecType.identity:
       page = const IdentityPage();
-      break;
     default:
       page = HistoryPage(id: r.id);
   }

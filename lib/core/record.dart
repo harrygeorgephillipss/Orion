@@ -15,10 +15,22 @@ class RecType {
   static const track = 'track';
   static const identity = 'identity';
   static const chat = 'chat';
+  static const doc = 'doc';
+  static const link = 'link';
+  static const project = 'project';
+  static const habit = 'habit';
+  static const playlist = 'playlist';
+  static const activity = 'activity';
+  static const settings = 'settings';
+  static const wellbeing = 'wellbeing';
 
+  /// Types a person browses and searches. Aspirations became projects in 0.2.
   static const all = <String>[
-    note, vault, journal, voice, visual, task, aspiration, creation, track, identity, chat,
+    note, doc, link, vault, journal, voice, visual, task, habit, project, creation, track, playlist, chat,
   ];
+
+  /// Never searched, never organized, never sent to Claude by default.
+  static const restricted = <String>{identity, vault, wellbeing, activity, settings};
 
   static String label(String type) {
     switch (type) {
@@ -43,7 +55,23 @@ class RecType {
       case identity:
         return 'Identity';
       case chat:
-        return 'Claude';
+        return 'Conversation';
+      case doc:
+        return 'File';
+      case link:
+        return 'Link';
+      case project:
+        return 'Project';
+      case habit:
+        return 'Habit';
+      case playlist:
+        return 'Playlist';
+      case activity:
+        return 'Activity';
+      case settings:
+        return 'Settings';
+      case wellbeing:
+        return 'Wellbeing';
     }
     return type;
   }
@@ -51,6 +79,16 @@ class RecType {
 
 /// Fixed id so every device edits the same identity record.
 const kIdentityId = 'identity-0000-4000-8000-000000000001';
+
+/// Fixed ids for the other singletons, shared by every device.
+const kSettingsId = 'settings-0000-4000-8000-000000000001';
+const kWellbeingId = 'wellbeing-0000-4000-8000-000000000001';
+
+/// Keys that hold ids or machine data, skipped by search.
+const _skipKeys = <String>{
+  'org', 'links', 'tracks', 'attachments', 'related', 'source', 'project', 'days', 'reflections', 'conflictOf',
+  'conflictDevice', 'ext', 'media',
+};
 
 class Rec {
   Rec({
@@ -107,6 +145,15 @@ class Rec {
   }
 
   bool get isConflictCopy => data['conflictOf'] != null;
+  bool get favorite => data['favorite'] == true;
+  String get collection => (data['collection'] ?? '').toString().trim();
+  String? get project => data['project'] is String && (data['project'] as String).isNotEmpty ? data['project'] as String : null;
+
+  List<String> get links {
+    final l = data['links'];
+    if (l is List) return l.map((e) => e.toString()).toList();
+    return <String>[];
+  }
   DateTime get updated => DateTime.fromMillisecondsSinceEpoch(updatedAt);
   DateTime get created => DateTime.fromMillisecondsSinceEpoch(createdAt);
 
@@ -118,6 +165,8 @@ class Rec {
     }
     final c = (data['caption'] ?? '').toString().trim();
     if (c.isNotEmpty) return c;
+    final u = (data['url'] ?? '').toString().trim();
+    if (u.isNotEmpty) return u;
     return 'Untitled';
   }
 
@@ -130,8 +179,8 @@ class Rec {
           ..write(v)
           ..write(' ');
       } else if (v is Map) {
-        for (final x in v.values) {
-          walk(x);
+        for (final e in v.entries) {
+          if (!_skipKeys.contains(e.key)) walk(e.value);
         }
       } else if (v is List) {
         for (final x in v) {

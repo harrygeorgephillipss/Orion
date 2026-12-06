@@ -12,9 +12,15 @@ import '../core/record.dart';
 import '../core/store.dart';
 import '../core/sync.dart';
 import 'common.dart';
+import 'home.dart';
+import 'intelligence.dart';
 import 'library.dart';
+import 'minimal.dart';
+import 'plan.dart';
+import 'shell.dart';
+import 'vault.dart';
 
-const kAppVersion = '0.1.0';
+const kAppVersion = '0.2.0';
 
 // ============================================================ Ask Claude
 
@@ -27,10 +33,6 @@ class AskPage extends StatefulWidget {
 }
 
 class _AskPageState extends State<AskPage> {
-  static const _system =
-      'You are Claude, built into EIDOS, a personal app for writing, sound, plans and memory. Be warm, direct and '
-      'concise. Plain text, no markdown headings. The person may write in English, Hinglish or Malayalam: reply in '
-      'the language they use.';
 
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
@@ -38,6 +40,8 @@ class _AskPageState extends State<AskPage> {
   List<Map<String, dynamic>> _turns = [];
   bool _busy = false;
   bool _withIdentity = true;
+  bool _withJournal = false;
+  bool _withWellbeing = false;
   String? _error;
 
   @override
@@ -51,6 +55,8 @@ class _AskPageState extends State<AskPage> {
     _id = r?.id;
     _turns = ((r?.data['turns'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
     _withIdentity = r?.data['withIdentity'] != false;
+    _withJournal = false;
+    _withWellbeing = false;
     _error = null;
   }
 
@@ -88,7 +94,7 @@ class _AskPageState extends State<AskPage> {
     await _persist();
     try {
       final reply = await svc.claude.ask(
-        system: _system,
+        system: '${Prompts.chat}\n\n${_context(t)}',
         turns: _turns.map((m) => ChatTurn('${m['role']}', '${m['text']}')).toList(),
         withIdentity: _withIdentity,
       );
@@ -99,6 +105,60 @@ class _AskPageState extends State<AskPage> {
     }
     if (mounted) setState(() => _busy = false);
     _toEnd();
+  }
+
+  /// What Claude sees from EIDOS for this message: matching items (never
+  /// Private, Identity or Wellbeing), active projects and open tasks. Journal
+  /// and Wellbeing only when switched on for this conversation.
+  String _context(String q) {
+    final now = DateTime.now();
+    final words = q.split(RegExp(r'\s+')).where((w) => w.length > 3).join(' ');
+    final hits = <Rec>[];
+    final seen = <String>{};
+    for (final w in words.split(' ')) {
+      if (w.isEmpty) continue;
+      for (final h in svc.store.search(w)) {
+        if (h.rec.type == RecType.chat || (!_withJournal && h.rec.type == RecType.journal) || !seen.add(h.rec.id)) continue;
+        hits.add(h.rec);
+        if (hits.length >= 6) break;
+      }
+      if (hits.length >= 6) break;
+    }
+    String clip(String s, int n) => s.length > n ? '${s.substring(0, n)}…' : s;
+    final projects = svc.store
+        .list(RecType.project)
+        .where((p) => const {'active', 'idea'}.contains(p.data['status']))
+        .map((p) => '- ${p.displayTitle} (${p.data['status']}, ${(progressOf(p) * 100).round()}% of milestones): ${clip('${p.data['description'] ?? ''}', 200)}')
+        .join('\n');
+    final open = svc.store.list(RecType.task).where((t) => t.data['done'] != true).take(12).map((t) {
+      final d = taskDue(t);
+      return '- ${t.displayTitle}${d == null ? '' : ' (due ${dayKey(d)})'}';
+    }).join('\n');
+    final b = StringBuffer()
+      ..writeln('EIDOS CONTEXT (today ${dayKey(now)})')
+      ..writeln('PROJECTS:\n$projects')
+      ..writeln('OPEN TASKS:\n$open')
+      ..writeln('RELEVANT ITEMS:')
+      ..writeln(hits.map((r) => '[${RecType.label(r.type)}] ${r.displayTitle}: ${clip(r.searchText.replaceAll(RegExp(r'\s+'), ' '), 500)}').join('\n'));
+    if (_withWellbeing && svc.lock.vaultOpen) {
+      final w = svc.store.get(kWellbeingId);
+      final text = '${w?.data['body'] ?? ''}'.trim();
+      if (text.isNotEmpty) {
+        b.writeln('WELLBEING NOTES (shared by the owner for this conversation only; do not diagnose, label or infer beyond them):\n${clip(text, 1500)}');
+      }
+    }
+    return b.toString();
+  }
+
+  Future<void> _toggleWellbeing(bool v) async {
+    if (v && !svc.lock.vaultOpen) {
+      final ok = await svc.lock.openVault();
+      if (!ok) {
+        if (mounted) toast(context, 'Wellbeing stays off until you unlock it.');
+        return;
+      }
+    }
+    if (mounted) setState(() => _withWellbeing = v);
   }
 
   void _toEnd() {
@@ -140,22 +200,27 @@ class _AskPageState extends State<AskPage> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Ask Claude'), actions: [
+      appBar: AppBar(title: const Text('Claude'), actions: [
         IconButton(tooltip: 'Conversations', icon: Icon(isCupertino(context) ? CupertinoIcons.chat_bubble_2 : Icons.forum_outlined), onPressed: _pickConversation),
       ]),
       body: SafeArea(
         top: false,
         child: Column(children: [
-          SwitchListTile.adaptive(
-            dense: true,
-            value: _withIdentity,
-            onChanged: (v) => setState(() => _withIdentity = v),
-            title: const Text('Use my identity'),
-            subtitle: Text('Only what you allowed in You › Identity', style: TextStyle(color: cs.onSurfaceVariant)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: Wrap(spacing: 18, children: [
+              DotToggle(label: 'My identity', value: _withIdentity, onChanged: (v) => setState(() => _withIdentity = v)),
+              DotToggle(label: 'Journal', value: _withJournal, onChanged: (v) => setState(() => _withJournal = v)),
+              DotToggle(label: 'Wellbeing', value: _withWellbeing, onChanged: _toggleWellbeing),
+            ]),
           ),
           Expanded(
             child: _turns.isEmpty
-                ? const EmptyHint(icon: Icons.auto_awesome_outlined, title: 'Ask anything', text: 'Plans, words, ideas, a second opinion. Conversations sync with your other devices.')
+                ? const EmptyHint(
+                    icon: Icons.auto_awesome_outlined,
+                    title: 'Ask about anything in EIDOS',
+                    text: 'Projects, notes, plans, music, ideas. Claude sees matching items for each message; Private notes never.',
+                  )
                 : ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -176,10 +241,10 @@ class _AskPageState extends State<AskPage> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                           constraints: BoxConstraints(maxWidth: MediaQuery.of(c).size.width * 0.8),
                           decoration: BoxDecoration(
-                            color: mine ? cs.primary : cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(18),
+                            color: mine ? cs.primary.withValues(alpha: 0.16) : cs.surface,
+                            borderRadius: BorderRadius.circular(20),
                           ),
-                          child: SelectableText('${m['text']}', style: TextStyle(color: mine ? cs.onPrimary : cs.onSurface, height: 1.45, fontSize: 16)),
+                          child: SelectableText('${m['text']}', style: TextStyle(color: cs.onSurface, height: 1.45, fontSize: 16)),
                         ),
                       );
                     },
@@ -199,7 +264,11 @@ class _AskPageState extends State<AskPage> {
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filled(onPressed: _busy ? null : _send, icon: Icon(isCupertino(context) ? CupertinoIcons.arrow_up : Icons.send)),
+              IconButton(
+                tooltip: 'Send',
+                onPressed: _busy ? null : _send,
+                icon: Icon(isCupertino(context) ? CupertinoIcons.arrow_up_circle_fill : Icons.arrow_upward_rounded, color: cs.primary),
+              ),
             ]),
           ),
         ]),
@@ -218,28 +287,54 @@ class IdentityPage extends StatefulWidget {
 }
 
 class _IdentityPageState extends State<IdentityPage> {
-  static const _fields = <(String, String, String)>[
-    ('name', 'Name', 'What should EIDOS call you?'),
-    ('about', 'About me', 'A few lines in your own words'),
-    ('languages', 'Languages', 'English, Hinglish, Malayalam…'),
-    ('places', 'Places I have lived', 'Cities and states'),
-    ('values', 'What I value', 'Honesty, curiosity…'),
-    ('threads', 'My threads', 'Writing, music, building, guitar…'),
-    ('workingOn', 'Working on now', 'Projects, exams, ideas'),
+  /// Sections, each with its own "Claude may use this" switch.
+  static const _sections = <(String, String, bool, List<(String, String, bool)>)>[
+    ('Basics', 'shareBasics', true, [
+      ('name', 'Preferred name', false),
+      ('about', 'About me', true),
+      ('region', 'Region', false),
+      ('languages', 'Languages', false),
+      ('preferredLanguage', 'Preferred app language', false),
+      ('communication', 'How I like to be spoken to', true),
+    ]),
+    ('Interests', 'shareInterests', true, [
+      ('interests', 'Intellectual interests', true),
+      ('creative', 'Creative interests', true),
+      ('music', 'Music I love (in my words; never guessed)', true),
+    ]),
+    ('Growth', 'shareGoals', true, [
+      ('values', 'What I value', true),
+      ('goals', 'What I want to develop', true),
+      ('ambitions', 'Ambitions', true),
+      ('workingOn', 'Working on now', true),
+    ]),
+    ('Background', 'shareBackground', false, [
+      ('otherNames', 'Other names', false),
+      ('birth', 'Birth details', false),
+      ('background', 'Places lived', true),
+      ('education', 'Schools and studies', true),
+    ]),
+    ('Family', 'shareFamily', false, [
+      ('family', 'Family', true),
+    ]),
   ];
 
   final Map<String, TextEditingController> _c = {};
-  bool _share = false;
+  final Map<String, bool> _share = {};
 
   @override
   void initState() {
     super.initState();
     final d = svc.store.get(kIdentityId)?.data ?? const <String, dynamic>{};
-    for (final f in _fields) {
-      final v = d[f.$1];
-      _c[f.$1] = TextEditingController(text: v is List ? v.join(', ') : '${v ?? ''}');
+    final legacy = d['shareWithClaude'] == true;
+    for (final sec in _sections) {
+      final v = d[sec.$2];
+      _share[sec.$2] = v is bool ? v : (sec.$3 ? (d['v2'] == true || legacy) : false);
+      for (final f in sec.$4) {
+        final x = d[f.$1];
+        _c[f.$1] = TextEditingController(text: x is List ? x.join(', ') : '${x ?? ''}');
+      }
     }
-    _share = d['shareWithClaude'] == true;
   }
 
   @override
@@ -251,15 +346,17 @@ class _IdentityPageState extends State<IdentityPage> {
   }
 
   Future<void> _save() async {
-    final data = <String, dynamic>{
-      for (final f in _fields) f.$1: _c[f.$1]!.text.trim(),
-      'shareWithClaude': _share,
-    };
     final cur = svc.store.get(kIdentityId);
+    final data = <String, dynamic>{
+      ...?cur?.data,
+      'v2': true,
+      for (final e in _c.entries) e.key: e.value.text.trim(),
+      ..._share,
+    }..remove('shareWithClaude');
     if (cur == null) {
       await svc.store.create(RecType.identity, data, id: kIdentityId);
     } else {
-      await svc.store.edit(kIdentityId, {...cur.data, ...data}, deleted: false);
+      await svc.store.edit(kIdentityId, data, deleted: false);
     }
     if (mounted) {
       toast(context, 'Saved. It syncs to your other devices.');
@@ -275,20 +372,83 @@ class _IdentityPageState extends State<IdentityPage> {
       body: SafeArea(
         top: false,
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
-          Text('Who you are, in your words. Stays encrypted; Claude sees it only if you allow it below.', style: TextStyle(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 16),
-          for (final f in _fields) ...[
-            Text(f.$2, style: Theme.of(context).textTheme.labelLarge),
+          Text(
+            'Your private context, in your words. Each section has its own switch for whether Claude may use it. '
+            'Nothing here is a label or a diagnosis, and nothing is assumed beyond what you write.',
+            style: TextStyle(color: cs.onSurfaceVariant, height: 1.4),
+          ),
+          for (final sec in _sections) ...[
+            const SizedBox(height: 22),
+            Row(children: [
+              Expanded(child: Text(sec.$1, style: Theme.of(context).textTheme.titleMedium)),
+              DotToggle(label: 'Claude may use this', value: _share[sec.$2] ?? false, onChanged: (v) => setState(() => _share[sec.$2] = v)),
+            ]),
             const SizedBox(height: 6),
-            TextField(controller: _c[f.$1], maxLines: f.$1 == 'about' ? 4 : 1, decoration: InputDecoration(hintText: f.$3)),
-            const SizedBox(height: 14),
+            for (final f in sec.$4) ...[
+              Text(f.$2, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
+              const SizedBox(height: 6),
+              TextField(controller: _c[f.$1], minLines: 1, maxLines: f.$3 ? 5 : 1),
+              const SizedBox(height: 12),
+            ],
           ],
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            value: _share,
-            onChanged: (v) => setState(() => _share = v),
-            title: const Text('Let Claude use this'),
-            subtitle: Text('Added to Claude requests so answers fit you.', style: TextStyle(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 10),
+          QuietTile(
+            leading: const Icon(Icons.favorite_border),
+            title: 'Wellbeing',
+            subtitle: 'Restricted. Behind Face ID or fingerprint, never sent to Claude unless you switch it on in one conversation.',
+            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VaultGate(child: WellbeingPage()))),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Restricted health and wellbeing notes. Opened only through [VaultGate];
+/// hidden from search; never organized; never part of identity context.
+class WellbeingPage extends StatefulWidget {
+  const WellbeingPage({super.key});
+
+  @override
+  State<WellbeingPage> createState() => _WellbeingPageState();
+}
+
+class _WellbeingPageState extends State<WellbeingPage> {
+  late final TextEditingController _body = TextEditingController(text: '${svc.store.get(kWellbeingId)?.data['body'] ?? ''}');
+
+  @override
+  void dispose() {
+    final text = _body.text;
+    final cur = svc.store.get(kWellbeingId);
+    if (cur == null) {
+      if (text.trim().isNotEmpty) svc.store.create(RecType.wellbeing, {'body': text}, id: kWellbeingId);
+    } else if ('${cur.data['body'] ?? ''}' != text || cur.deleted) {
+      svc.store.edit(kWellbeingId, {...cur.data, 'body': text}, deleted: false);
+    }
+    _body.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Wellbeing')),
+      body: SafeArea(
+        top: false,
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+          Text(
+            'Restricted. Write only what you choose, in your words. It is encrypted, hidden from search, never organized by '
+            'Claude, and used in a conversation only when you switch on Wellbeing there.',
+            style: TextStyle(color: cs.onSurfaceVariant, height: 1.4),
+          ),
+          TextField(
+            controller: _body,
+            maxLines: null,
+            minLines: 16,
+            keyboardType: TextInputType.multiline,
+            style: const TextStyle(fontSize: 17, height: 1.6),
+            decoration: const InputDecoration(filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none),
           ),
         ]),
       ),
@@ -610,11 +770,12 @@ class _ClaudeSettingsPageState extends State<ClaudeSettingsPage> {
       body: ListView(padding: const EdgeInsets.all(20), children: [
         const Text('How EIDOS reaches Claude'),
         const SizedBox(height: 10),
-        AdaptiveSegments<String>(
-          values: const ['auto', 'cloud', 'direct'],
-          labels: const ['Auto', 'Cloud', 'Direct'],
+        DotChoice<String>(
+          options: const ['auto', 'cloud', 'direct'],
+          labelOf: (v) => switch (v) { 'cloud' => 'Cloud', 'direct' => 'Direct', _ => 'Auto' },
           selected: mode,
           onChanged: (v) async {
+            if (v == null) return;
             await svc.prefs.set('claude_mode', v);
             setState(() {});
           },
@@ -761,7 +922,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final types = RecType.all.where((t) => t != RecType.identity && (t != RecType.vault || svc.lock.vaultOpen)).toList();
+    final types = RecType.all.where((t) => !RecType.restricted.contains(t)).toList();
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -772,28 +933,27 @@ class _SearchPageState extends State<SearchPage> {
         ),
       ),
       body: StoreBuilder(builder: (c) {
-        final hits = svc.store
-            .search(_q.text, type: _type)
-            .where((h) => h.rec.type != RecType.vault || svc.lock.vaultOpen)
-            .toList();
+        final hits = svc.store.search(_q.text, type: _type);
         return ListView(children: [
-          SizedBox(
-            height: 56,
-            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), children: [
-              Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: const Text('All'), selected: _type == null, onSelected: (_) => setState(() => _type = null))),
-              for (final t in types)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(label: Text(RecType.label(t)), selected: _type == t, onSelected: (v) => setState(() => _type = v ? t : null)),
-                ),
-            ]),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+            child: DotChoice<String>(
+              options: ['', ...types],
+              selected: _type ?? '',
+              labelOf: (t) => t.isEmpty ? 'All' : RecType.label(t),
+              onChanged: (v) => setState(() => _type = (v == null || v.isEmpty) ? null : v),
+            ),
           ),
           if (_q.text.trim().isEmpty && _type == null)
-            const EmptyHint(icon: Icons.search, title: 'Search all of EIDOS', text: 'Notes, journal, tasks, captions, lyrics, conversations. Vault items stay hidden.'),
+            const EmptyHint(
+              icon: Icons.search,
+              title: 'Search all of EIDOS',
+              text: 'Notes, files, links, journal, tasks, projects, transcripts, music and conversations. Private items stay hidden.',
+            ),
           if ((_q.text.trim().isNotEmpty || _type != null) && hits.isEmpty)
             const EmptyHint(icon: Icons.search_off, title: 'Nothing found', text: 'Try fewer words, or a tag like #school.'),
           for (final h in hits)
-            RecTile(rec: h.rec, subtitle: '${RecType.label(h.rec.type)} · ${h.snippet.isEmpty ? fmtDay(h.rec.updated) : h.snippet}'),
+            RecTile(rec: h.rec, leading: Icon(iconFor(h.rec.type)), subtitle: '${RecType.label(h.rec.type)} · ${h.snippet.isEmpty ? fmtDay(h.rec.updated) : h.snippet}'),
           if (hits.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text('${hits.length} results', style: TextStyle(color: cs.onSurfaceVariant))),
         ]);
       }),
@@ -867,7 +1027,7 @@ class YouBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final ios = isCupertino(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([svc.store, svc.sync, svc.prefs]),
+      listenable: Listenable.merge([svc.store, svc.sync, svc.prefs, svc.organizer]),
       builder: (c, _) {
         final id = svc.store.get(kIdentityId);
         final name = '${id?.data['name'] ?? ''}'.trim();
@@ -894,30 +1054,50 @@ class YouBody extends StatelessWidget {
               ]),
             ),
           ),
-          ListTile(leading: Icon(ios ? CupertinoIcons.lightbulb : Icons.auto_awesome_outlined), title: const Text('Ask Claude'), onTap: () => _go(c, const AskPage())),
-          ListTile(leading: Icon(ios ? CupertinoIcons.cloud : Icons.cloud_outlined), title: const Text('Cloud sync'), subtitle: Text(svc.sync.statusText), onTap: () => _go(c, const SyncPage())),
-          ListTile(leading: Icon(ios ? CupertinoIcons.lock : Icons.lock_outline), title: const Text('Security'), subtitle: Text(svc.lock.enabled ? 'App lock on' : 'App lock off'), onTap: () => _go(c, const SecurityPage())),
-          ListTile(leading: Icon(ios ? CupertinoIcons.chat_bubble_text : Icons.psychology_outlined), title: const Text('Claude'), subtitle: Text('Mode: ${svc.claude.mode}'), onTap: () => _go(c, const ClaudeSettingsPage())),
-          ListTile(leading: Icon(ios ? CupertinoIcons.arrow_counterclockwise : Icons.restore), title: const Text('Recovery'), subtitle: Text('${svc.store.trash.length} in trash · ${svc.store.conflictCopies.length} conflict copies'), onTap: () => _go(c, const RecoveryPage())),
-          ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Vault'), onTap: () => _go(c, const VaultGate(child: ModulePage(title: 'Vault', body: NotesBody(vault: true))))),
-          ListTile(
+          QuietTile(leading: const Icon(Icons.auto_awesome_outlined), title: 'Intelligence', subtitle: svc.organizer.statusText, onTap: () => _go(c, const IntelligencePage())),
+          QuietTile(leading: Icon(ios ? CupertinoIcons.cloud : Icons.cloud_outlined), title: 'Cloud sync', subtitle: svc.sync.statusText, onTap: () => _go(c, const SyncPage())),
+          QuietTile(leading: Icon(ios ? CupertinoIcons.lock : Icons.lock_outline), title: 'Security', subtitle: svc.lock.enabled ? 'App lock on' : 'App lock off', onTap: () => _go(c, const SecurityPage())),
+          QuietTile(leading: const Icon(Icons.key_outlined), title: 'Claude access', subtitle: 'Mode: ${svc.claude.mode}', onTap: () => _go(c, const ClaudeSettingsPage())),
+          QuietTile(
+            leading: Icon(ios ? CupertinoIcons.arrow_counterclockwise : Icons.restore),
+            title: 'Recovery',
+            subtitle: '${svc.store.trash.length} in trash · ${svc.store.conflictCopies.length} conflict copies',
+            onTap: () => _go(c, const RecoveryPage()),
+          ),
+          QuietTile(
+            leading: const Icon(Icons.lock_outline),
+            title: 'Private and Wellbeing',
+            onTap: () {
+              Navigator.of(c).popUntil((r) => r.isFirst);
+              goTo(1, segment: 4);
+            },
+          ),
+          QuietTile(leading: const Icon(Icons.dashboard_customize_outlined), title: 'Customize Home', onTap: () => _go(c, const HomeCustomizePage())),
+          QuietTile(
             leading: Icon(ios ? CupertinoIcons.cloud_download : Icons.download_outlined),
-            title: const Text('Import from the web edition'),
-            subtitle: const Text('Bring in a backup file from EIDOS on Claude'),
+            title: 'Import from the web edition',
+            subtitle: 'Bring in a backup file from EIDOS on Claude',
             onTap: () => _importWeb(c),
           ),
-          const SectionTitle('Appearance'),
+          const QuietHeader('Journal'),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: AdaptiveSegments<String>(
-              values: const ['system', 'dark', 'light'],
-              labels: const ['System', 'Dark', 'Light'],
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: DotToggle(label: 'Ask about mood', value: svc.organizer.trackMood, onChanged: (v) => svc.organizer.setSetting('trackMood', v)),
+          ),
+          const QuietHeader('Appearance'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: DotChoice<String>(
+              options: const ['system', 'dark', 'light'],
+              labelOf: (v) => switch (v) { 'dark' => 'Dark', 'light' => 'Light', _ => 'System' },
               selected: svc.prefs.get('theme', 'system'),
-              onChanged: (v) => svc.prefs.set('theme', v),
+              onChanged: (v) {
+                if (v != null) svc.prefs.set('theme', v);
+              },
             ),
           ),
           const SizedBox(height: 12),
-          ListTile(leading: Icon(ios ? CupertinoIcons.info : Icons.info_outline), title: const Text('About EIDOS'), onTap: () => _go(c, const AboutPage())),
+          QuietTile(leading: Icon(ios ? CupertinoIcons.info : Icons.info_outline), title: 'About EIDOS', onTap: () => _go(c, const AboutPage())),
         ]);
       },
     );

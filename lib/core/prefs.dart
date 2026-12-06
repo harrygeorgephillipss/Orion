@@ -12,15 +12,22 @@ class Prefs extends ChangeNotifier {
     _m
       ..clear()
       ..addAll(await _db.allMeta());
+    theme.value = themeMode;
   }
 
   String get(String k, [String fallback = '']) => _m[k] ?? fallback;
 
-  Future<void> set(String k, String v) async {
+  /// [notify] is false for bookkeeping (queues, recents) that no screen
+  /// needs to redraw for.
+  Future<void> set(String k, String v, {bool notify = true}) async {
     _m[k] = v;
     await _db.setMeta(k, v);
-    notifyListeners();
+    if (k == 'theme') theme.value = themeMode;
+    if (notify) notifyListeners();
   }
+
+  /// The app's theme alone, so the whole app redraws only when it changes.
+  late final ValueNotifier<ThemeMode> theme = ValueNotifier<ThemeMode>(themeMode);
 
   ThemeMode get themeMode {
     switch (get('theme', 'system')) {

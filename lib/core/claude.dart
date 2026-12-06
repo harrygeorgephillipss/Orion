@@ -45,10 +45,14 @@ class ClaudeService {
 
   Future<bool> hasDirectKey() async => ((await keys.read('anthropic_key')) ?? '').isNotEmpty;
 
-  /// The person's identity, only when they've allowed it.
+  /// True when a request could be sent right now.
+  Future<bool> available() async => (mode != 'direct' && cloudReady) || (mode != 'cloud' && await hasDirectKey());
+
+  /// The person's identity: only the sections they let Claude use. Wellbeing
+  /// is never part of this; it is added per conversation, by choice.
   String identityContext() {
     final id = store.get(kIdentityId);
-    if (id == null || id.deleted || id.data['shareWithClaude'] != true) return '';
+    if (id == null || id.deleted) return '';
     final d = id.data;
     final lines = <String>[];
     void add(String label, Object? v) {
@@ -56,15 +60,35 @@ class ClaudeService {
       if (s.trim().isNotEmpty) lines.add('$label: ${s.trim()}');
     }
 
-    add('Name', d['name']);
-    add('About', d['about']);
-    add('Languages', d['languages']);
-    add('Places', d['places']);
-    add('Values', d['values']);
-    add('Interests and threads', d['threads']);
-    add('Working on', d['workingOn']);
+    bool on(String k, bool fallback) => d[k] is bool ? d[k] as bool : fallback;
+    final legacy = d['shareWithClaude'] == true;
+    if (on('shareBasics', legacy)) {
+      add('Name', d['name']);
+      add('About', d['about']);
+      add('Region', d['region']);
+      add('Languages', d['languages']);
+      add('Preferred language', d['preferredLanguage']);
+      add('How they like to be spoken to', d['communication']);
+    }
+    if (on('shareInterests', legacy)) {
+      add('Interests', d['interests'] ?? d['threads']);
+      add('Creative interests', d['creative']);
+      add('Music preferences', d['music']);
+    }
+    if (on('shareGoals', legacy)) {
+      add('Values', d['values']);
+      add('Wants to develop', d['goals']);
+      add('Ambitions', d['ambitions']);
+      add('Working on now', d['workingOn']);
+    }
+    if (on('shareBackground', false)) {
+      add('Other names', d['otherNames']);
+      add('Background', d['background'] ?? d['places']);
+      add('Education', d['education']);
+    }
+    if (on('shareFamily', false)) add('Family', d['family']);
     if (lines.isEmpty) return '';
-    return 'About the person you are helping (shared by them):\n${lines.join('\n')}';
+    return 'About the person you are helping (shared by them; never assume beyond this):\n${lines.join('\n')}';
   }
 
   Future<String> ask({
@@ -139,14 +163,31 @@ class Prompts {
     'Tighten':
         'Tighten the piece. Keep the voice, the English/Hinglish mix, the line breaks and the meaning. Cut filler and '
             'sharpen weak images. Return only the revised piece.',
+    'Recitation notes':
+        'The writer will perform this at an open mic. Give plain-text performance notes, under 140 words: where to pause, '
+            'which words to lean on, pace, one opening and one closing tip.',
     'Teaser':
         'The writer turns pages into narrated Instagram Reels. Reply with three lines. Teaser: the single line most likely '
             'to stop someone scrolling, quoted exactly. Caption: under 25 words. Tags: 6 hashtags.',
   };
 
   static const journalReflect =
-      'Read this journal entry. In under 90 words, reflect back one thing you notice (without diagnosing or advising), '
-      'then ask one gentle question that could help tomorrow\'s entry. Plain text.';
+      'Read this journal entry. In under 90 words, reflect back one thing you notice (without diagnosing, labelling or '
+      'advising), then ask one gentle question that could help tomorrow\'s entry. Plain text.';
+
+  static const chat =
+      'You are Claude inside EIDOS, the private personal operating system of its owner. Be warm, direct and concise. '
+      'Plain text, no markdown headings. Use the EIDOS context provided when it helps, mention the item titles you used, '
+      'and never invent facts about the owner. Do not diagnose or label. Reply in the language the owner uses.';
+
+  static const voiceSummary =
+      'Summarise this voice note in two sentences, then list any concrete tasks the speaker says they need to do as '
+      'lines starting with "- ". Plain text.';
+
+  static const weeklyReview =
+      'Write a short, kind weekly review in plain text, under 170 words: what got done, what is still open, one or two '
+      'suggestions for next week that are realistic and not crammed. Do not invent deadlines or commitments.';
+
 
   static const milestones =
       'Break this aspiration into 5 concrete milestones a student could start this month. Return exactly 5 lines, '

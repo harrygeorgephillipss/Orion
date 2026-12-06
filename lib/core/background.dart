@@ -20,6 +20,10 @@ void callbackDispatcher() {
       DartPluginRegistrant.ensureInitialized();
       final s = await Services.boot(background: true);
       if (s.sync.keyReady) await s.sync.syncNow();
+      // Organize a few waiting items while the app is closed.
+      for (var i = 0; i < 3; i++) {
+        if (!await s.organizer.runOnce()) break;
+      }
       return true;
     } catch (e) {
       debugPrint('EIDOS background task failed: $e');
