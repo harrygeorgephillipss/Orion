@@ -1,0 +1,901 @@
+import 'dart:io';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import '../core/claude.dart';
+import '../core/cloud.dart';
+import '../core/record.dart';
+import '../core/store.dart';
+import '../core/sync.dart';
+import 'common.dart';
+import 'library.dart';
+
+const kAppVersion = '0.1.0';
+
+// ============================================================ Ask Claude
+
+class AskPage extends StatefulWidget {
+  const AskPage({super.key, this.chatId});
+  final String? chatId;
+
+  @override
+  State<AskPage> createState() => _AskPageState();
+}
+
+class _AskPageState extends State<AskPage> {
+  static const _system =
+      'You are Claude, built into EIDOS, a personal app for writing, sound, plans and memory. Be warm, direct and '
+      'concise. Plain text, no markdown headings. The person may write in English, Hinglish or Malayalam: reply in '
+      'the language they use.';
+
+  final TextEditingController _input = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  String? _id;
+  List<Map<String, dynamic>> _turns = [];
+  bool _busy = false;
+  bool _withIdentity = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(widget.chatId);
+  }
+
+  void _load(String? id) {
+    final r = id == null ? null : svc.store.get(id);
+    _id = r?.id;
+    _turns = ((r?.data['turns'] as List?) ?? const []).whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    _withIdentity = r?.data['withIdentity'] != false;
+    _error = null;
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _persist() async {
+    final title = _turns.isEmpty ? 'Conversation' : '${_turns.first['text']}';
+    final data = {
+      'title': title.length > 60 ? '${title.substring(0, 58)}…' : title,
+      'turns': _turns,
+      'withIdentity': _withIdentity,
+    };
+    if (_id == null) {
+      _id = (await svc.store.create(RecType.chat, data)).id;
+    } else {
+      await svc.store.edit(_id!, data);
+    }
+  }
+
+  Future<void> _send() async {
+    final t = _input.text.trim();
+    if (t.isEmpty || _busy) return;
+    _input.clear();
+    setState(() {
+      _turns.add({'role': 'user', 'text': t, 'at': DateTime.now().millisecondsSinceEpoch});
+      _busy = true;
+      _error = null;
+    });
+    _toEnd();
+    await _persist();
+    try {
+      final reply = await svc.claude.ask(
+        system: _system,
+        turns: _turns.map((m) => ChatTurn('${m['role']}', '${m['text']}')).toList(),
+        withIdentity: _withIdentity,
+      );
+      _turns.add({'role': 'assistant', 'text': reply, 'at': DateTime.now().millisecondsSinceEpoch});
+      await _persist();
+    } catch (e) {
+      _error = '$e';
+    }
+    if (mounted) setState(() => _busy = false);
+    _toEnd();
+  }
+
+  void _toEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    });
+  }
+
+  void _pickConversation() {
+    final chats = svc.store.list(RecType.chat);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (ctx) => ListView(shrinkWrap: true, children: [
+        ListTile(
+          leading: const Icon(Icons.add),
+          title: const Text('New conversation'),
+          onTap: () {
+            Navigator.pop(ctx);
+            setState(() => _load(null));
+          },
+        ),
+        for (final c in chats)
+          ListTile(
+            title: Text(c.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(fmtWhen(c.updated)),
+            onTap: () {
+              Navigator.pop(ctx);
+              setState(() => _load(c.id));
+              _toEnd();
+            },
+          ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ask Claude'), actions: [
+        IconButton(tooltip: 'Conversations', icon: Icon(isCupertino(context) ? CupertinoIcons.chat_bubble_2 : Icons.forum_outlined), onPressed: _pickConversation),
+      ]),
+      body: SafeArea(
+        top: false,
+        child: Column(children: [
+          SwitchListTile.adaptive(
+            dense: true,
+            value: _withIdentity,
+            onChanged: (v) => setState(() => _withIdentity = v),
+            title: const Text('Use my identity'),
+            subtitle: Text('Only what you allowed in You › Identity', style: TextStyle(color: cs.onSurfaceVariant)),
+          ),
+          Expanded(
+            child: _turns.isEmpty
+                ? const EmptyHint(icon: Icons.auto_awesome_outlined, title: 'Ask anything', text: 'Plans, words, ideas, a second opinion. Conversations sync with your other devices.')
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    itemCount: _turns.length + (_busy ? 1 : 0) + (_error != null ? 1 : 0),
+                    itemBuilder: (c, i) {
+                      if (i >= _turns.length) {
+                        if (_busy && i == _turns.length) {
+                          return const Padding(padding: EdgeInsets.all(12), child: Align(alignment: Alignment.centerLeft, child: CircularProgressIndicator.adaptive()));
+                        }
+                        return Padding(padding: const EdgeInsets.all(8), child: Text(_error ?? '', style: TextStyle(color: cs.error)));
+                      }
+                      final m = _turns[i];
+                      final mine = m['role'] == 'user';
+                      return Align(
+                        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(vertical: 5),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          constraints: BoxConstraints(maxWidth: MediaQuery.of(c).size.width * 0.8),
+                          decoration: BoxDecoration(
+                            color: mine ? cs.primary : cs.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: SelectableText('${m['text']}', style: TextStyle(color: mine ? cs.onPrimary : cs.onSurface, height: 1.45, fontSize: 16)),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+            child: Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 5,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _send(),
+                  decoration: const InputDecoration(hintText: 'Message Claude'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(onPressed: _busy ? null : _send, icon: Icon(isCupertino(context) ? CupertinoIcons.arrow_up : Icons.send)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// ============================================================== Identity
+
+class IdentityPage extends StatefulWidget {
+  const IdentityPage({super.key});
+
+  @override
+  State<IdentityPage> createState() => _IdentityPageState();
+}
+
+class _IdentityPageState extends State<IdentityPage> {
+  static const _fields = <(String, String, String)>[
+    ('name', 'Name', 'What should EIDOS call you?'),
+    ('about', 'About me', 'A few lines in your own words'),
+    ('languages', 'Languages', 'English, Hinglish, Malayalam…'),
+    ('places', 'Places I have lived', 'Cities and states'),
+    ('values', 'What I value', 'Honesty, curiosity…'),
+    ('threads', 'My threads', 'Writing, music, building, guitar…'),
+    ('workingOn', 'Working on now', 'Projects, exams, ideas'),
+  ];
+
+  final Map<String, TextEditingController> _c = {};
+  bool _share = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = svc.store.get(kIdentityId)?.data ?? const <String, dynamic>{};
+    for (final f in _fields) {
+      final v = d[f.$1];
+      _c[f.$1] = TextEditingController(text: v is List ? v.join(', ') : '${v ?? ''}');
+    }
+    _share = d['shareWithClaude'] == true;
+  }
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final data = <String, dynamic>{
+      for (final f in _fields) f.$1: _c[f.$1]!.text.trim(),
+      'shareWithClaude': _share,
+    };
+    final cur = svc.store.get(kIdentityId);
+    if (cur == null) {
+      await svc.store.create(RecType.identity, data, id: kIdentityId);
+    } else {
+      await svc.store.edit(kIdentityId, {...cur.data, ...data}, deleted: false);
+    }
+    if (mounted) {
+      toast(context, 'Saved. It syncs to your other devices.');
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Identity'), actions: [TextButton(onPressed: _save, child: const Text('Save'))]),
+      body: SafeArea(
+        top: false,
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 40), children: [
+          Text('Who you are, in your words. Stays encrypted; Claude sees it only if you allow it below.', style: TextStyle(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 16),
+          for (final f in _fields) ...[
+            Text(f.$2, style: Theme.of(context).textTheme.labelLarge),
+            const SizedBox(height: 6),
+            TextField(controller: _c[f.$1], maxLines: f.$1 == 'about' ? 4 : 1, decoration: InputDecoration(hintText: f.$3)),
+            const SizedBox(height: 14),
+          ],
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _share,
+            onChanged: (v) => setState(() => _share = v),
+            title: const Text('Let Claude use this'),
+            subtitle: Text('Added to Claude requests so answers fit you.', style: TextStyle(color: cs.onSurfaceVariant)),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// =============================================================== History
+
+class HistoryPage extends StatefulWidget {
+  const HistoryPage({super.key, required this.id});
+  final String id;
+
+  @override
+  State<HistoryPage> createState() => _HistoryPageState();
+}
+
+class _HistoryPageState extends State<HistoryPage> {
+  late Future<List<Revision>> _revs = svc.store.history(widget.id);
+
+  String _preview(Map<String, dynamic> d) {
+    final r = Rec(id: '', type: '', data: d, createdAt: 0, updatedAt: 0, version: 0, deviceId: '');
+    final t = r.searchText.trim();
+    return t.length > 600 ? '${t.substring(0, 600)}…' : t;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cur = svc.store.get(widget.id);
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Version history')),
+      body: FutureBuilder<List<Revision>>(
+        future: _revs,
+        builder: (c, snap) {
+          final list = snap.data ?? const <Revision>[];
+          return ListView(children: [
+            if (cur != null)
+              ListTile(
+                title: Text('Current · version ${cur.version}'),
+                subtitle: Text('${fmtWhen(cur.updated)} · ${cur.deviceId == svc.store.deviceId ? 'this device' : 'another device'}${cur.deleted ? ' · in trash' : ''}'),
+              ),
+            const Divider(),
+            if (snap.connectionState != ConnectionState.done) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator.adaptive())),
+            if (snap.connectionState == ConnectionState.done && list.isEmpty)
+              const EmptyHint(icon: Icons.history, title: 'No earlier versions', text: 'Every edit from now on is kept here.'),
+            for (final r in list)
+              ListTile(
+                title: Text('Version ${r.version} · ${r.reason}'),
+                subtitle: Text(
+                  '${fmtWhen(DateTime.fromMillisecondsSinceEpoch(r.updatedAt))} · ${r.deviceId == svc.store.deviceId ? 'this device' : 'another device'}\n${_preview(r.data)}',
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: cs.onSurfaceVariant),
+                ),
+                isThreeLine: true,
+                onTap: () async {
+                  if (!await confirm(c, 'Restore version ${r.version}?', 'The current version is kept in history too.', yes: 'Restore', destructive: false)) return;
+                  await svc.store.restoreRevision(widget.id, r);
+                  setState(() => _revs = svc.store.history(widget.id));
+                  if (c.mounted) toast(c, 'Restored.');
+                },
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+// ================================================================== Sync
+
+class SyncPage extends StatefulWidget {
+  const SyncPage({super.key});
+
+  @override
+  State<SyncPage> createState() => _SyncPageState();
+}
+
+class _SyncPageState extends State<SyncPage> {
+  final _url = TextEditingController(text: CloudConfig.url);
+  final _key = TextEditingController(text: CloudConfig.anonKey);
+  final _email = TextEditingController();
+  final _code = TextEditingController();
+  final _pass = TextEditingController();
+  final _pass2 = TextEditingController();
+  bool _codeSent = false;
+  bool _working = false;
+  String? _msg;
+  Future<bool>? _keyring;
+
+  @override
+  void dispose() {
+    for (final c in [_url, _key, _email, _code, _pass, _pass2]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() f) async {
+    setState(() {
+      _working = true;
+      _msg = null;
+    });
+    try {
+      await f();
+    } catch (e) {
+      _msg = SyncService.describe(e);
+    }
+    if (mounted) setState(() => _working = false);
+  }
+
+  Widget _field(TextEditingController c, String hint, {bool obscure = false, TextInputType? type}) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextField(controller: c, obscureText: obscure, keyboardType: type, autocorrect: false, decoration: InputDecoration(hintText: hint)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Cloud sync')),
+      body: ListenableBuilder(
+        listenable: svc.sync,
+        builder: (c, _) {
+          final s = svc.sync;
+          final children = <Widget>[];
+          switch (s.phase) {
+            case SyncPhase.off:
+              children.addAll([
+                const Text('EIDOS syncs through your own Supabase project, end-to-end encrypted. Create the project once '
+                    '(docs/SETUP_CLOUD.md), then paste its URL and anon key here on each device.'),
+                const SizedBox(height: 16),
+                _field(_url, 'Project URL (https://….supabase.co)', type: TextInputType.url),
+                _field(_key, 'Anon public key'),
+                FilledButton(
+                  onPressed: _working
+                      ? null
+                      : () => _run(() async {
+                            final ok = await CloudConfig.configure(svc.keys, _url.text, _key.text);
+                            _msg = ok ? null : 'Saved. Close and reopen EIDOS to connect.';
+                            svc.sync.attach();
+                          }),
+                  child: const Text('Connect'),
+                ),
+              ]);
+              break;
+            case SyncPhase.signedOut:
+              children.addAll([
+                const Text('Sign in with a one-time code sent to your email. Use the same email on every device.'),
+                const SizedBox(height: 16),
+                _field(_email, 'Email', type: TextInputType.emailAddress),
+                if (_codeSent) _field(_code, '6-digit code', type: TextInputType.number),
+                FilledButton(
+                  onPressed: _working
+                      ? null
+                      : () => _run(() async {
+                            if (!_codeSent) {
+                              await s.sendCode(_email.text);
+                              setState(() => _codeSent = true);
+                            } else {
+                              await s.verifyCode(_email.text, _code.text);
+                            }
+                          }),
+                  child: Text(_codeSent ? 'Verify code' : 'Send code'),
+                ),
+              ]);
+              break;
+            case SyncPhase.needsKey:
+              _keyring ??= s.hasKeyring();
+              children.add(FutureBuilder<bool>(
+                future: _keyring,
+                builder: (c, snap) {
+                  if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator.adaptive());
+                  if (snap.hasError) return Text(SyncService.describe(snap.error!), style: TextStyle(color: cs.error));
+                  final exists = snap.data == true;
+                  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text(exists
+                        ? 'This account already has a sync passphrase. Enter it to unlock your data on this device.'
+                        : 'Choose a sync passphrase. It encrypts everything before it leaves this device. '
+                            'Nobody can recover it for you, so write it down somewhere safe.'),
+                    const SizedBox(height: 16),
+                    _field(_pass, 'Sync passphrase', obscure: true),
+                    if (!exists) _field(_pass2, 'Repeat passphrase', obscure: true),
+                    FilledButton(
+                      onPressed: _working
+                          ? null
+                          : () => _run(() async {
+                                if (_pass.text.length < 10) throw Exception('Use at least 10 characters.');
+                                if (exists) {
+                                  await s.unlockKeyring(_pass.text);
+                                } else {
+                                  if (_pass.text != _pass2.text) throw Exception('The passphrases do not match.');
+                                  await s.createKeyring(_pass.text);
+                                }
+                              }),
+                      child: Text(exists ? 'Unlock' : 'Set passphrase'),
+                    ),
+                  ]);
+                },
+              ));
+              break;
+            case SyncPhase.ready:
+            case SyncPhase.syncing:
+            case SyncPhase.error:
+              children.addAll([
+                Text(s.statusText, style: Theme.of(c).textTheme.headlineSmall),
+                const SizedBox(height: 6),
+                Text('Signed in as ${s.email ?? 'unknown'}', style: TextStyle(color: cs.onSurfaceVariant)),
+                if (s.lastSync != null) Text('Last sync ${fmtWhen(s.lastSync!)}', style: TextStyle(color: cs.onSurfaceVariant)),
+                if (s.lastResult.isNotEmpty) Text(s.lastResult, style: TextStyle(color: cs.onSurfaceVariant)),
+                if (s.lastError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(s.lastError!, style: TextStyle(color: cs.error))),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: s.busy ? null : () => s.syncNow(),
+                  icon: s.busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator.adaptive(strokeWidth: 2)) : const Icon(Icons.sync),
+                  label: const Text('Sync now'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(onPressed: () => _run(s.signOut), child: const Text('Sign out')),
+                const SizedBox(height: 20),
+                Text(
+                  'Notes, journal, voice, photos and everything else travel encrypted with AES-256-GCM. '
+                  'Edits made on two devices at once are both kept: the newer wins and the other becomes a conflict copy '
+                  '(see You › Recovery). Media over 45 MB stays on the device that made it.',
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                ),
+              ]);
+              break;
+          }
+          return ListView(padding: const EdgeInsets.all(20), children: [
+            ...children,
+            if (_working) const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator.adaptive())),
+            if (_msg != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_msg!, style: TextStyle(color: cs.error))),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+// ============================================================== Security
+
+class SecurityPage extends StatelessWidget {
+  const SecurityPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Security')),
+      body: ListenableBuilder(
+        listenable: svc.lock,
+        builder: (c, _) => ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
+          FutureBuilder<String>(
+            future: svc.lock.methodName(),
+            builder: (c, snap) => SwitchListTile.adaptive(
+              value: svc.lock.enabled,
+              onChanged: (v) async {
+                final ok = await svc.lock.setEnabled(v);
+                if (!ok && c.mounted) toast(c, 'Could not verify. App lock stays off.');
+              },
+              title: const Text('App lock'),
+              subtitle: Text('Ask for ${snap.data ?? 'biometrics'} when EIDOS opens or returns after a minute away.'),
+            ),
+          ),
+          ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Lock now'), onTap: svc.lock.lockNow, enabled: svc.lock.enabled),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'Everything you write is stored encrypted (AES-256-GCM) on this device, with the key in the '
+              '${Platform.isIOS ? 'iOS Keychain' : 'Android Keystore-backed secure storage'}. Vault notes also need '
+              'biometrics or your passcode to open and never show in search.',
+              style: TextStyle(color: cs.onSurfaceVariant),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+// ================================================================ Claude
+
+class ClaudeSettingsPage extends StatefulWidget {
+  const ClaudeSettingsPage({super.key});
+
+  @override
+  State<ClaudeSettingsPage> createState() => _ClaudeSettingsPageState();
+}
+
+class _ClaudeSettingsPageState extends State<ClaudeSettingsPage> {
+  final _key = TextEditingController();
+  late final _model = TextEditingController(text: svc.prefs.get('claude_model'));
+  bool _hasKey = false;
+  String? _test;
+
+  @override
+  void initState() {
+    super.initState();
+    svc.claude.hasDirectKey().then((v) {
+      if (mounted) setState(() => _hasKey = v);
+    });
+  }
+
+  @override
+  void dispose() {
+    _key.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final mode = svc.claude.mode;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Claude')),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        const Text('How EIDOS reaches Claude'),
+        const SizedBox(height: 10),
+        AdaptiveSegments<String>(
+          values: const ['auto', 'cloud', 'direct'],
+          labels: const ['Auto', 'Cloud', 'Direct'],
+          selected: mode,
+          onChanged: (v) async {
+            await svc.prefs.set('claude_mode', v);
+            setState(() {});
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Cloud keeps the API key on your Supabase project (safest). Direct uses your own key from this device. '
+          'Auto uses Cloud when you are signed in, otherwise Direct.',
+          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+        ),
+        const SectionTitle('Anthropic API key'),
+        TextField(controller: _key, obscureText: true, autocorrect: false, decoration: InputDecoration(hintText: _hasKey ? 'Saved. Paste a new key to replace it.' : 'sk-ant-…')),
+        const SizedBox(height: 10),
+        Row(children: [
+          FilledButton(
+            onPressed: () async {
+              await svc.keys.write('anthropic_key', _key.text.trim());
+              _key.clear();
+              final has = await svc.claude.hasDirectKey();
+              if (!mounted) return;
+              setState(() => _hasKey = has);
+              toast(context, has ? 'Key saved in secure storage.' : 'Key removed.');
+            },
+            child: const Text('Save key'),
+          ),
+          const SizedBox(width: 10),
+          if (_hasKey)
+            TextButton(
+              onPressed: () async {
+                await svc.keys.write('anthropic_key', null);
+                if (mounted) setState(() => _hasKey = false);
+              },
+              child: const Text('Remove'),
+            ),
+        ]),
+        const SectionTitle('Model'),
+        TextField(
+          controller: _model,
+          autocorrect: false,
+          decoration: InputDecoration(hintText: 'Default: ${ClaudeService.defaultModel}'),
+          onChanged: (v) => svc.prefs.set('claude_model', v.trim()),
+        ),
+        const SizedBox(height: 20),
+        OutlinedButton(
+          onPressed: () async {
+            setState(() => _test = 'Testing…');
+            try {
+              final r = await svc.claude.ask(system: 'Reply with one short sentence.', turns: const [ChatTurn('user', 'Say hello to EIDOS.')], maxTokens: 60, withIdentity: false);
+              if (mounted) setState(() => _test = r);
+            } catch (e) {
+              if (mounted) setState(() => _test = '$e');
+            }
+          },
+          child: const Text('Test connection'),
+        ),
+        if (_test != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_test!)),
+      ]),
+    );
+  }
+}
+
+// ============================================================== Recovery
+
+class RecoveryPage extends StatelessWidget {
+  const RecoveryPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Recovery')),
+      body: StoreBuilder(builder: (c) {
+        final trash = svc.store.trash;
+        final conflicts = svc.store.conflictCopies;
+        final cs = Theme.of(c).colorScheme;
+        return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+          const SectionTitle('Conflict copies'),
+          if (conflicts.isEmpty)
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('None. When two devices edit the same thing before syncing, the other version appears here.', style: TextStyle(color: cs.onSurfaceVariant))),
+          for (final r in conflicts)
+            RecTile(
+              rec: r,
+              subtitle: '${RecType.label(r.type)} · from another device',
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(
+                  tooltip: 'Keep as its own item',
+                  icon: const Icon(Icons.check),
+                  onPressed: () {
+                    final d = Map<String, dynamic>.of(r.data)
+                      ..remove('conflictOf')
+                      ..remove('conflictDevice')
+                      ..remove('conflictAt');
+                    svc.store.edit(r.id, d);
+                  },
+                ),
+                IconButton(tooltip: 'Move to trash', icon: const Icon(Icons.delete_outline), onPressed: () => svc.store.delete(r.id)),
+              ]),
+            ),
+          const SectionTitle('Trash'),
+          if (trash.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Empty.', style: TextStyle(color: cs.onSurfaceVariant))),
+          for (final r in trash)
+            ListTile(
+              title: Text(r.displayTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${RecType.label(r.type)} · deleted ${fmtDay(r.updated)}'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: 'Restore', icon: const Icon(Icons.restore), onPressed: () => svc.store.restore(r.id)),
+                IconButton(
+                  tooltip: 'Delete from this device',
+                  icon: const Icon(Icons.delete_forever_outlined),
+                  onPressed: () async {
+                    if (r.dirty && svc.sync.keyReady) {
+                      toast(c, 'Sync first, so other devices learn it was deleted.');
+                      return;
+                    }
+                    if (await confirm(c, 'Delete for good?', 'It will be gone from this device and its history.')) await svc.store.purge(r.id);
+                  },
+                ),
+              ]),
+            ),
+        ]);
+      }),
+    );
+  }
+}
+
+// ================================================================ Search
+
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key});
+
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _q = TextEditingController();
+  String? _type;
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final types = RecType.all.where((t) => t != RecType.identity && (t != RecType.vault || svc.lock.vaultOpen)).toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _q,
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(hintText: 'Search everything  ·  #tag  ·  in:journal'),
+        ),
+      ),
+      body: StoreBuilder(builder: (c) {
+        final hits = svc.store
+            .search(_q.text, type: _type)
+            .where((h) => h.rec.type != RecType.vault || svc.lock.vaultOpen)
+            .toList();
+        return ListView(children: [
+          SizedBox(
+            height: 56,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), children: [
+              Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: const Text('All'), selected: _type == null, onSelected: (_) => setState(() => _type = null))),
+              for (final t in types)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(label: Text(RecType.label(t)), selected: _type == t, onSelected: (v) => setState(() => _type = v ? t : null)),
+                ),
+            ]),
+          ),
+          if (_q.text.trim().isEmpty && _type == null)
+            const EmptyHint(icon: Icons.search, title: 'Search all of EIDOS', text: 'Notes, journal, tasks, captions, lyrics, conversations. Vault items stay hidden.'),
+          if ((_q.text.trim().isNotEmpty || _type != null) && hits.isEmpty)
+            const EmptyHint(icon: Icons.search_off, title: 'Nothing found', text: 'Try fewer words, or a tag like #school.'),
+          for (final h in hits)
+            RecTile(rec: h.rec, subtitle: '${RecType.label(h.rec.type)} · ${h.snippet.isEmpty ? fmtDay(h.rec.updated) : h.snippet}'),
+          if (hits.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text('${hits.length} results', style: TextStyle(color: cs.onSurfaceVariant))),
+        ]);
+      }),
+    );
+  }
+}
+
+// ================================================================= About
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final counts = <String, int>{for (final t in RecType.all) t: svc.store.list(t).length};
+    return Scaffold(
+      appBar: AppBar(title: const Text('About EIDOS')),
+      body: ListView(padding: const EdgeInsets.all(20), children: [
+        const Center(child: EidosMark(size: 56)),
+        const SizedBox(height: 12),
+        Center(child: Text('EIDOS $kAppVersion', style: Theme.of(context).textTheme.titleLarge)),
+        const SizedBox(height: 20),
+        _row(context, 'Platform', '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'),
+        _row(context, 'Device id', svc.store.deviceId),
+        _row(context, 'Items', '${svc.store.total}'),
+        for (final e in counts.entries.where((e) => e.value > 0)) _row(context, RecType.label(e.key), '${e.value}'),
+        if (svc.store.unreadable > 0) _row(context, 'Unreadable items', '${svc.store.unreadable}'),
+        const SizedBox(height: 20),
+        Text(
+          'One Flutter codebase for Android and iOS. What has and has not been verified on each platform is listed '
+          'in docs/TESTING.md in the EIDOS repository.',
+          style: TextStyle(color: cs.onSurfaceVariant),
+        ),
+      ]),
+    );
+  }
+
+  Widget _row(BuildContext c, String k, String v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(width: 130, child: Text(k, style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant))),
+          Expanded(child: SelectableText(v)),
+        ]),
+      );
+}
+
+// ============================================================== You tab
+
+class YouBody extends StatelessWidget {
+  const YouBody({super.key});
+
+  void _go(BuildContext c, Widget page) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  @override
+  Widget build(BuildContext context) {
+    final ios = isCupertino(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([svc.store, svc.sync, svc.prefs]),
+      builder: (c, _) {
+        final id = svc.store.get(kIdentityId);
+        final name = '${id?.data['name'] ?? ''}'.trim();
+        final about = '${id?.data['about'] ?? ''}'.trim();
+        final cs = Theme.of(c).colorScheme;
+        return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Panel(
+              onTap: () => _go(c, const IdentityPage()),
+              child: Row(children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: cs.primary.withValues(alpha: 0.2),
+                  child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase(), style: TextStyle(fontSize: 24, color: cs.primary)),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name.isEmpty ? 'Set up your identity' : name, style: Theme.of(c).textTheme.titleLarge),
+                    Text(about.isEmpty ? 'Who you are, in your words' : about, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant)),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+          ListTile(leading: Icon(ios ? CupertinoIcons.lightbulb : Icons.auto_awesome_outlined), title: const Text('Ask Claude'), onTap: () => _go(c, const AskPage())),
+          ListTile(leading: Icon(ios ? CupertinoIcons.cloud : Icons.cloud_outlined), title: const Text('Cloud sync'), subtitle: Text(svc.sync.statusText), onTap: () => _go(c, const SyncPage())),
+          ListTile(leading: Icon(ios ? CupertinoIcons.lock : Icons.lock_outline), title: const Text('Security'), subtitle: Text(svc.lock.enabled ? 'App lock on' : 'App lock off'), onTap: () => _go(c, const SecurityPage())),
+          ListTile(leading: Icon(ios ? CupertinoIcons.chat_bubble_text : Icons.psychology_outlined), title: const Text('Claude'), subtitle: Text('Mode: ${svc.claude.mode}'), onTap: () => _go(c, const ClaudeSettingsPage())),
+          ListTile(leading: Icon(ios ? CupertinoIcons.arrow_counterclockwise : Icons.restore), title: const Text('Recovery'), subtitle: Text('${svc.store.trash.length} in trash · ${svc.store.conflictCopies.length} conflict copies'), onTap: () => _go(c, const RecoveryPage())),
+          ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Vault'), onTap: () => _go(c, const VaultGate(child: ModulePage(title: 'Vault', body: NotesBody(vault: true))))),
+          const SectionTitle('Appearance'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: AdaptiveSegments<String>(
+              values: const ['system', 'dark', 'light'],
+              labels: const ['System', 'Dark', 'Light'],
+              selected: svc.prefs.get('theme', 'system'),
+              onChanged: (v) => svc.prefs.set('theme', v),
+            ),
+          ),
+          const SizedBox(height: 12),
+          ListTile(leading: Icon(ios ? CupertinoIcons.info : Icons.info_outline), title: const Text('About EIDOS'), onTap: () => _go(c, const AboutPage())),
+        ]);
+      },
+    );
+  }
+}

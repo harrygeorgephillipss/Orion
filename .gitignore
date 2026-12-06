@@ -1,0 +1,27 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+.vscode/
+coverage/
+
+# Platform folders are generated in CI by `flutter create` and patched by
+# tool/configure_native.py, so native settings live in one reviewed script.
+/android/
+/ios/
+
+# Secrets
+*.env
+.env*
+supabase/.temp/
+key.properties
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

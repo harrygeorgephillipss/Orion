@@ -1,0 +1,87 @@
+# EIDOS architecture
+
+```
+lib/
+  core/            shared logic, identical on Android and iOS
+    record.dart      the one record shape every module uses
+    crypto.dart      AES-256-GCM, PBKDF2 key wrapping
+    keystore.dart    Keychain / Keystore-backed secrets
+    db.dart          SQLite: records, revisions, meta
+    store.dart       decrypted in-memory store, history, trash, conflict copies
+    conflict.dart    deterministic conflict resolution (pure, unit tested)
+    sync.dart        Supabase push/pull, encrypted media
+    search.dart      the search engine (pure, unit tested)
+    claude.dart      Claude via Edge Function or direct key
+    lock.dart        app lock and Vault (local_auth)
+    notify.dart      local notifications (reminders)
+    background.dart  WorkManager / Background App Refresh
+  ui/              screens; follow platform conventions, same identity
+tool/configure_native.py   every native Android/iOS setting, applied in CI
+supabase/                  database schema and the Claude function
+```
+
+## One record shape
+
+| Field | Meaning |
+|---|---|
+| `id` | UUID v4 (Identity uses one fixed id) |
+| `type` | note, vault, journal, voice, visual, task, aspiration, creation, track, identity, chat |
+| `data` | the module's JSON content; encrypted at rest and in transit |
+| `createdAt`, `updatedAt` | milliseconds since epoch, UTC |
+| `version` | +1 on every change |
+| `deviceId` | the device that made the last change |
+| `deleted` | tombstone; restorable from Recovery |
+| `media`, `remoteMedia` | local file name / encrypted cloud object path |
+
+Because both platforms use exactly this shape and the same encryption layout, a note written on Android opens on iOS, and a voice recording made on iOS plays on Android. Voice uses AAC in .m4a, which both platforms decode natively.
+
+## Encryption
+
+* **At rest:** each record's `data` is sealed with AES-256-GCM: a random 12-byte nonce, then the ciphertext, then a 16-byte tag. The data key lives in secure storage: the iOS Keychain (`first_unlock_this_device`, so it is not backed up to iCloud) or Android Keystore-backed storage.
+* **In transit and on the server:** record payloads and media files are sealed with the same data key *before* upload. The server holds only ciphertext.
+* **Multiple devices:** on the first device, the data key is wrapped with a key derived from the sync passphrase (PBKDF2-HMAC-SHA256, 120,000 iterations, random salt) and stored in `keyring`. Other devices unwrap it with the passphrase, then re-encrypt their local data. Nobody can recover a forgotten passphrase.
+* **What the server can see:** ids, record types, versions, timestamps, device ids and file sizes.
+
+## Sync protocol
+
+1. **Pull:** fetch rows where `seq > cursor`. `seq` is a server sequence bumped on every write. Each row is decrypted and resolved against the local copy.
+2. **Push:** every record with unsynced changes goes through `push_record()`, which writes only if the incoming version is higher than the server's (optimistic concurrency). Media are encrypted and uploaded first.
+3. If a push is rejected, the server's row is fetched, resolved locally and pushed once more.
+4. Pull again, then record the time.
+
+Sync runs four seconds after any edit, on app start, from "Sync now", and in the background: about hourly on Android through WorkManager, and on iOS whenever Background App Refresh lets it.
+
+## Conflict resolution (`lib/core/conflict.dart`)
+
+| Situation | Result |
+|---|---|
+| Record new to this device | insert |
+| No local changes, remote newer | take remote |
+| Local changes, remote is the version we already knew | keep local, push |
+| Both changed to identical content | converge |
+| Both changed, one deleted it | the edit wins: deleting never loses writing |
+| Both changed | later `updatedAt` wins; ties go to the higher device id, so every device agrees; **the loser becomes a conflict copy** |
+
+The losing side is always written to version history as well. Conflict copies appear in You › Recovery, where you can keep them or trash them.
+
+## Recovery
+
+* **Version history:** the last 25 versions of every record, each with time, device and reason (edit, delete, restore, sync, conflict). Any version can be restored.
+* **Trash:** deletions are tombstones that sync, so restoring an item restores it everywhere.
+* **Conflict copies:** kept as separate records until you decide.
+* **Unreadable records** (for example, encrypted with another key) are counted in About instead of crashing the app.
+
+## Where the platforms differ
+
+| Concern | Android | iOS |
+|---|---|---|
+| Navigation | Material `NavigationBar`; rail ≥ 840 px | `CupertinoTabBar`; rail ≥ 840 px; swipe-back |
+| Controls | Material segmented buttons, date and time pickers | Cupertino segmented control, date picker, dialogs |
+| Biometrics | `FlutterFragmentActivity`, BiometricPrompt | Face ID / Touch ID, `NSFaceIDUsageDescription` |
+| Secure storage | Keystore-backed encrypted storage | Keychain, `first_unlock_this_device` |
+| Background | WorkManager periodic job | Background App Refresh (`fetch`) |
+| Notifications | channel `eidos_reminders`, POST_NOTIFICATIONS on 13+ | permission asked on first reminder |
+| Permissions | manifest permissions, asked at first use | usage descriptions in Info.plist |
+| Minimum OS | Android 6.0 (API 23) | iOS 14.0 |
+
+All of these are set in `tool/configure_native.py`. The look, layout, wording, data and features are shared.

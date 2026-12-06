@@ -1,0 +1,126 @@
+name: EIDOS · build and test (Android + iOS)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: eidos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: "3.32.8"
+  ORG: com.harrygeorge
+
+jobs:
+  shared:
+    name: Shared code · analyze + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Analyze (errors fail the build)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Unit and widget tests
+        run: flutter test --reporter expanded
+
+  android:
+    name: Android · release APK + emulator tests
+    needs: shared
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Generate the Android project
+        run: flutter create --project-name eidos --org ${{ env.ORG }} --platforms android .
+      - name: Apply EIDOS native settings
+        run: python3 tool/configure_native.py android
+      - run: flutter pub get
+      - name: Build release APK
+        run: >
+          flutter build apk --release
+          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eidos-android-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Integration tests on an Android emulator (API 34)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: flutter test integration_test --reporter expanded
+
+  ios:
+    name: iOS · unsigned build + simulator tests
+    needs: shared
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 16.4
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app
+          xcodebuild -version
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Generate the iOS project
+        run: flutter create --project-name eidos --org ${{ env.ORG }} --platforms ios .
+      - name: Apply EIDOS native settings
+        run: python3 tool/configure_native.py ios
+      - run: flutter pub get
+      - name: Generate Podfile and Xcode settings
+        run: flutter build ios --config-only --no-codesign
+      - name: Apply EIDOS native settings (Podfile)
+        run: python3 tool/configure_native.py ios
+      - name: Build iOS app (release, unsigned)
+        run: >
+          flutter build ios --release --no-codesign
+          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa && zip -qry ../eidos-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eidos-ios-unsigned
+          path: build/eidos-ios-unsigned.ipa
+      - name: Boot an iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 tool/pick_simulator.py)
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+      - name: Integration tests on the iPhone simulator
+        run: flutter test integration_test --reporter expanded -d "$SIM_UDID"
