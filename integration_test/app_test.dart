@@ -155,8 +155,14 @@ void main() {
     await settle(t, 20);
     expect(find.text('EIDOS'), findsWidgets);
 
-    Future<void> open(Finder f, String what) async {
+    Future<void> tapIn(Finder f) async {
+      await t.ensureVisible(f.first);
+      await settle(t, 4);
       await t.tap(f.hitTestable().first);
+    }
+
+    Future<void> open(Finder f, String what) async {
+      await tapIn(f);
       await settle(t);
       expect(find.byType(BackButton).hitTestable(), findsWidgets, reason: '$what should open as a screen');
       await t.pageBack();
@@ -178,14 +184,14 @@ void main() {
       await t.tap(find.byKey(Key('tab-${e.key}')));
       await settle(t);
       for (final seg in e.value) {
-        await t.tap(find.byKey(Key('seg-${e.key}-$seg')).hitTestable().first);
+        await tapIn(find.byKey(Key('seg-${e.key}-$seg')));
         await settle(t);
       }
     }
 
     await t.tap(find.byKey(const Key('tab-Plan')));
     await settle(t);
-    await t.tap(find.byKey(const Key('seg-Plan-Projects')).hitTestable().first);
+    await tapIn(find.byKey(const Key('seg-Plan-Projects')));
     await settle(t);
     await open(find.text('ORION'), 'ORION project');
 

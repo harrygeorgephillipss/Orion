@@ -109,11 +109,16 @@ class DotTabs extends StatelessWidget {
         for (var i = 0; i < labels.length; i++)
           Padding(
             padding: EdgeInsets.only(right: i == labels.length - 1 ? 0 : 22),
-            child: Pressable(
+            child: Builder(
+              builder: (itemContext) => Pressable(
               key: keyPrefix == null ? null : Key('$keyPrefix-${labels[i]}'),
               label: labels[i],
               selected: i == selected,
-              onTap: () => onChanged(i),
+              onTap: () {
+                onChanged(i);
+                // Bring the chosen tab fully into view when the row scrolls.
+                Scrollable.ensureVisible(itemContext, alignment: 0.5, duration: kCalm, curve: kEase);
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -131,6 +136,7 @@ class DotTabs extends StatelessWidget {
                   Dot(on: i == selected),
                 ]),
               ),
+            ),
             ),
           ),
       ]),

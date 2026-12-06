@@ -204,8 +204,14 @@ class _HomeBodyState extends State<HomeBody> {
                 const EidosMark(size: 24),
                 const SizedBox(width: 10),
                 Text('EIDOS', style: Theme.of(c).textTheme.titleSmall?.copyWith(letterSpacing: 4, fontWeight: FontWeight.w700)),
-                const Spacer(),
-                _SyncChip(onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const SyncPage()))),
+                // Takes what is left, so small phones never overflow: the
+                // status text shortens, then only its dot remains.
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _SyncChip(onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const SyncPage()))),
+                  ),
+                ),
                 ...shellActions(c),
               ]),
             ),
@@ -345,19 +351,25 @@ class _SyncChip extends StatelessWidget {
       SyncPhase.syncing => cs.secondary,
       _ => cs.onSurfaceVariant.withValues(alpha: 0.6),
     };
-    return Pressable(
-      onTap: onTap,
-      label: s.statusText,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          AnimatedContainer(duration: const Duration(milliseconds: 300), width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 110),
-            child: Text(s.statusText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
-          ),
-        ]),
+    return LayoutBuilder(
+      builder: (c, box) => Pressable(
+        onTap: onTap,
+        label: s.statusText,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedContainer(duration: const Duration(milliseconds: 300), width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            if (box.maxWidth > 80) ...[
+              const SizedBox(width: 6),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: Text(s.statusText, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+                ),
+              ),
+            ],
+          ]),
+        ),
       ),
     );
   }
