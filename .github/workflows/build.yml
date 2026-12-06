@@ -73,6 +73,7 @@ jobs:
       - name: Build release APK
         run: >
           flutter build apk --release
+          --build-number=${{ github.run_number }}
           --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
           --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
       - uses: actions/upload-artifact@v4
@@ -99,6 +100,9 @@ jobs:
             EIDOS app for Android, built from the `eidos` branch (commit ${{ github.sha }}).
             This is Harry's personal EIDOS app, not the ORION project.
             Integration test results for this build are in the Actions run.
+            CI signs with a temporary key. When the APK here has been replaced, it is
+            the same build re-signed with the EIDOS release key (tool/apk_sign.py) and
+            checked by the "verify the signed APK" workflow.
           files: EIDOS-${{ env.EIDOS_VERSION }}.apk
       - name: Enable KVM for the emulator
         run: |

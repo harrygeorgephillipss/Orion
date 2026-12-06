@@ -44,30 +44,29 @@ class IntelligencePage extends StatelessWidget {
           final log = org.activity.where((a) => a.data['status'] != 'suggested').take(60).toList();
           return ListView(padding: const EdgeInsets.only(bottom: 48), children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Panel(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(org.statusText, style: Theme.of(c).textTheme.titleMedium),
-                  if (org.lastError != null && !org.paused) ...[
-                    const SizedBox(height: 4),
-                    Text('Last attempt: ${org.lastError}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
-                  ],
-                  const SizedBox(height: 12),
-                  Wrap(spacing: 10, runSpacing: 10, children: [
-                    FilledButton.icon(
-                      onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const AskPage())),
-                      icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                      label: const Text('Write to Claude'),
-                    ),
-                    FilledButton.icon(
-                      key: const Key('talk-to-claude'),
-                      onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const VoiceChatPage())),
-                      icon: const Icon(Icons.mic_none_rounded, size: 18),
-                      label: const Text('Talk with Claude'),
-                    ),
-                  ]),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(org.statusText, style: Theme.of(c).textTheme.titleMedium),
+                if (org.lastError != null && !org.paused) ...[
+                  const SizedBox(height: 4),
+                  Text('Last attempt: ${org.lastError}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+                ],
+                const SizedBox(height: 18),
+                Row(children: [
+                  QuietAction(
+                    key: const Key('talk-to-claude'),
+                    icon: Icons.mic_none_rounded,
+                    label: 'Talk',
+                    onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const VoiceChatPage())),
+                  ),
+                  const SizedBox(width: 28),
+                  QuietAction(
+                    icon: Icons.chat_bubble_outline_rounded,
+                    label: 'Write',
+                    onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const AskPage())),
+                  ),
                 ]),
-              ),
+              ]),
             ),
             const QuietHeader('Your instructions for Claude'),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: _InstructionsField()),

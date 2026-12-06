@@ -8,7 +8,25 @@ Android builds work on Windows, macOS or Linux, or entirely on GitHub with no co
 2. When the **Android** job is green, open the run and download **eidos-android-apk**.
 3. On the phone, open the APK and allow "Install unknown apps" for your browser or file manager if asked. EIDOS installs as **EIDOS**.
 
-**Signing.** When the repository has the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`, every APK is signed with the same EIDOS release key, so a new build installs over the old one and your data stays. Without them, CI falls back to a throwaway debug key, and you must uninstall before installing a newer build. Keep a private copy of the keystore: losing it means the next APK can't update the installed app.
+**Signing.** When the repository has the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`, every APK is signed with the same EIDOS release key, so a new build installs over the old one and your data stays. Without them, CI falls back to a throwaway debug key. Keep a private copy of the keystore: losing it means the next APK can't update the installed app.
+
+**Re-signing without secrets.** `tool/apk_sign.py` re-signs a CI-built APK with the release key on a trusted machine (APK Signature Scheme v2, entries untouched, so alignment is kept), then checks it:
+
+```
+EIDOS_KEYSTORE_PASSWORD=... python3 tool/apk_sign.py sign EIDOS-0.2.1.apk EIDOS-0.2.1-signed.apk eidos-release.jks
+python3 tool/apk_sign.py verify EIDOS-0.2.1-signed.apk
+```
+
+Upload the signed file to the build's release in place of the CI one, then push a tag `eidos-verify-<version>-build.<n>`. The workflow `verify-apk.yml` checks it with Google's `apksigner` (the certificate must be the EIDOS key, SHA-256 `9d9ec810…c79257`), lists its permissions, and installs, re-installs and opens it on an Android emulator.
+
+**Play Protect.** EIDOS is sideloaded, so Play Protect scans it when it is installed. What keeps that smooth:
+
+* one stable release key (CN=EIDOS, O=Harry George), never the debug key, so updates install over the old app;
+* target SDK 35 and minimum SDK 24, so there is no "built for an older version of Android" warning;
+* no permission from the list Play Protect's enhanced fraud protection blocks for apps installed from a browser, chat app or file manager in India (`RECEIVE_SMS`, `READ_SMS`, notification listener, accessibility service), and none of the other high-risk ones (`REQUEST_INSTALL_PACKAGES`, `QUERY_ALL_PACKAGES`, overlays, call log, contacts);
+* a release build: not debuggable, no code loaded at run time.
+
+A new app Play Protect has not seen may still get a one-time "Scan app" prompt: tap **Scan app**, and it installs when the scan finds nothing. Google's developer verification for sideloaded apps applies in Brazil, Indonesia, Singapore and Thailand since 30 September 2026 and is planned for every country from 2027; when it reaches India, EIDOS will need to be registered to a verified developer (the free student and hobbyist account is enough for a personal app).
 
 ## B. On a computer
 

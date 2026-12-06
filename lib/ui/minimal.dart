@@ -492,3 +492,49 @@ class _NavButton extends StatelessWidget {
     );
   }
 }
+
+/// An icon in a thin grey ring with a word beside it: no fill, no box.
+/// The ring and icon turn white while pressed.
+class QuietAction extends StatefulWidget {
+  const QuietAction({super.key, required this.icon, required this.label, this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  State<QuietAction> createState() => _QuietActionState();
+}
+
+class _QuietActionState extends State<QuietAction> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final ink = _down ? cs.primary : cs.onSurfaceVariant;
+    return Listener(
+      onPointerDown: (_) => setState(() => _down = true),
+      onPointerUp: (_) => setState(() => _down = false),
+      onPointerCancel: (_) => setState(() => _down = false),
+      child: Pressable(
+        label: widget.label,
+        scale: 0.94,
+        onTap: widget.onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            AnimatedContainer(
+              duration: kQuick,
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink.withValues(alpha: _down ? 0.9 : 0.5), width: 1.2)),
+              child: Icon(widget.icon, size: 19, color: ink),
+            ),
+            const SizedBox(width: 10),
+            Text(widget.label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: _down ? cs.primary : cs.onSurface)),
+          ]),
+        ),
+      ),
+    );
+  }
+}

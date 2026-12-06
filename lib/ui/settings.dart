@@ -21,7 +21,7 @@ import 'shell.dart';
 import 'vault.dart';
 import 'voice_chat.dart';
 
-const kAppVersion = '0.2.0';
+const kAppVersion = '0.2.1';
 
 // ============================================================ Ask Claude
 

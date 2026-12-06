@@ -47,7 +47,9 @@ Filled in from CI run [47698095807](https://github.com/harrygeorgephillipss/Orio
 | Voice pause/resume and spoken notes | n/a | Not run | Not run | Not run | Not run |
 | Files import, preview and save a copy | n/a | Not run | Not run | Not run | Not run |
 | Opening links (Vault) | n/a | Not run | Not run | Not run | Not run |
-| Talk with Claude (speech in, speech out) | n/a | Not run | Not run | Not run | Not run |
+| Talk with Claude: turn-taking (one message per phrase, hands-free, interrupt, errors, background) | Not run | Not run | Not run | Not run | Not run |
+| Talk with Claude: the phone's real speech recognition and voices | n/a | Not run | Not run | Not run | Not run |
+| Release-signed APK: apksigner, install, update, open | n/a | Not run | n/a | Not run | n/a |
 | Pictures in notes and profile photo | n/a | Not run | Not run | Not run | Not run |
 | Offline use | n/a | Pass* | Pass* | Not run | Not run |
 
@@ -82,7 +84,7 @@ Still to check by hand on a phone: real uploads of photos, videos and music; dic
 13. **Background:** leave the app closed for a few hours, then check "Last sync" in Cloud sync and the Activity log.
 14. **Offline:** in airplane mode, create items in every area. Reconnect and they sync and get organized.
 15. **SOUND:** import an MP3 or M4A named "Artist - Title", play, seek, shuffle, repeat. Artists and Albums group it. Ask Claude for a playlist: it only uses your tracks.
-16. **Claude:** Intelligence › Write to Claude replies and mentions items it used. Talk with Claude: speak, hear the answer, and it listens again (try English, Hindi, Malayalam). Journal › Ask Claude can keep a reply beside the entry without changing it. Creative › Ask Claude does what you write. A note can take a picture you choose or take. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
+16. **Claude:** Intelligence › Write replies and mentions items it used. Intelligence › Talk: speak, hear the answer, and it listens again (try English, Hindi, Malayalam). Journal › Ask Claude can keep a reply beside the entry without changing it. Creative › Ask Claude does what you write. A note can take a picture you choose or take. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
 17. **Look and motion:** no ripples, grey boxes or underlines on tap anywhere; tabs and segments show a dot; pages fade in smoothly on a mid-range phone.
 18. **Layout:** a small phone, a large phone and landscape. On a tablet, the side rail appears.
 

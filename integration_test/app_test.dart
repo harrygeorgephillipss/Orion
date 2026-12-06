@@ -12,6 +12,9 @@ import 'package:eidos/core/record.dart';
 import 'package:eidos/core/seeds.dart';
 import 'package:eidos/core/services.dart';
 import 'package:eidos/core/store.dart';
+import 'package:eidos/core/voice.dart';
+import 'package:eidos/ui/theme.dart';
+import 'package:eidos/ui/voice_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -20,6 +23,45 @@ Future<void> settle(WidgetTester t, [int frames = 10]) async {
   for (var i = 0; i < frames; i++) {
     await t.pump(const Duration(milliseconds: 120));
   }
+}
+
+/// A scripted stand-in for the phone's speech services.
+class FakeVoice implements VoiceIO {
+  int listens = 0, cancels = 0;
+  final spoken = <String>[];
+  void Function(String words, bool isFinal)? words;
+  String? finalOnStop;
+
+  @override
+  Future<bool> init({required void Function(String status) onStatus, required void Function(String error) onError}) async => true;
+
+  @override
+  Future<List<String>> localeIds() async => const [];
+
+  @override
+  Future<void> listen({String? localeId, required void Function(String words, bool isFinal) onWords, required void Function(double level) onLevel}) async {
+    listens++;
+    words = onWords;
+    onLevel(0.6);
+  }
+
+  @override
+  Future<void> stop() async {
+    if (finalOnStop != null) words?.call(finalOnStop!, true);
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+  }
+
+  @override
+  Future<void> speak(String text, String lang) async {
+    spoken.add(text);
+  }
+
+  @override
+  Future<void> stopSpeaking() async {}
 }
 
 void main() {
@@ -147,6 +189,72 @@ void main() {
     // Private and wellbeing records are never queued.
     final v = await s.store.create(RecType.vault, {'title': 'secret', 'body': 'a long private note body'});
     expect(isEligible(v, organizeJournal: true), isFalse);
+  });
+
+  testWidgets('[$os] Talk with Claude: one message per phrase, saved, hands-free', (t) async {
+    final s = Services.I;
+    final io = FakeVoice()..finalOnStop = 'what is on my plan today';
+    var asked = 0;
+    await t.pumpWidget(MaterialApp(
+      theme: EidosTheme.dark(),
+      home: VoiceChatPage(
+        voice: io,
+        ready: () async => true,
+        reply: (turns) async {
+          asked++;
+          return 'You have two tasks today.';
+        },
+      ),
+    ));
+    await settle(t);
+    expect(io.listens, 1, reason: 'opening Talk starts listening');
+    expect(find.text('Listening'), findsOneWidget);
+    io.words!('what is on my plan', false);
+    await settle(t, 3);
+    expect(find.byKey(const Key('voice-live')), findsOneWidget);
+
+    // Tapping to finish while the recognizer also delivers its final words
+    // used to send the message twice.
+    await t.tap(find.byKey(const Key('voice-chat-mic')));
+    await settle(t);
+    expect(asked, 1);
+    expect(find.byWidgetPredicate((w) => w is SelectableText && w.data == 'You have two tasks today.'), findsOneWidget);
+    expect(io.spoken, ['You have two tasks today.']);
+    expect(io.listens, 2, reason: 'hands-free listens again after the answer');
+    final chats = s.store.list(RecType.chat).where((r) => r.data['voice'] == true && r.title == 'what is on my plan').toList();
+    expect(chats, hasLength(1));
+    expect((chats.single.data['turns'] as List).length, 2);
+
+    await t.tap(find.byKey(const Key('voice-settings')));
+    await settle(t);
+    expect(find.text('Hands-free'), findsOneWidget);
+    expect(find.text('English'), findsOneWidget);
+    await t.tapAt(const Offset(20, 40));
+    await settle(t);
+
+    // Leaving the page stops the microphone.
+    await t.pumpWidget(const SizedBox());
+    await settle(t, 3);
+    expect(io.cancels, greaterThan(0));
+  });
+
+  testWidgets('[$os] Talk with Claude asks to connect Claude first', (t) async {
+    final io = FakeVoice();
+    await t.pumpWidget(MaterialApp(theme: EidosTheme.dark(), home: VoiceChatPage(voice: io, ready: () async => false, reply: (_) async => '')));
+    await settle(t);
+    expect(find.text("Claude isn't connected yet."), findsOneWidget);
+    expect(find.byKey(const Key('voice-issue-action')), findsOneWidget);
+    expect(io.listens, 0, reason: 'nothing listens until Claude is connected');
+    await t.pumpWidget(const SizedBox());
+    await settle(t, 2);
+  });
+
+  testWidgets('[$os] the phone voice speaks without hanging', (t) async {
+    final v = DeviceVoice();
+    final sw = Stopwatch()..start();
+    await v.speak('EIDOS is ready.', 'en-IN');
+    await v.stopSpeaking();
+    expect(sw.elapsed, lessThan(const Duration(seconds: 15)));
   });
 
   testWidgets('[$os] every tab, segment and main screen opens', (t) async {

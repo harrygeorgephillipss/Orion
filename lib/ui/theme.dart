@@ -96,6 +96,9 @@ class EidosTheme {
       appBarTheme: AppBarTheme(
         backgroundColor: bg,
         foregroundColor: ink,
+        // Tool icons rest in grey; what is chosen is drawn in the ink colour.
+        iconTheme: IconThemeData(color: mute),
+        actionsIconTheme: IconThemeData(color: mute),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,

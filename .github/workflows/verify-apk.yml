@@ -1,0 +1,67 @@
+name: EIDOS · verify the signed APK
+
+# Push a tag named eidos-verify-<version>-build.<n> (for example
+# eidos-verify-0.2.1-build.30) after replacing the APK on the release
+# eidos-v<version>-build.<n> with the release-signed one. This checks it with
+# Google's apksigner, lists its permissions, and installs, updates and opens
+# it on an Android emulator.
+
+on:
+  push:
+    tags: ["eidos-verify-*"]
+
+jobs:
+  verify:
+    name: apksigner + install on an emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download the signed APK from its release
+        run: |
+          R="${GITHUB_REF_NAME#eidos-verify-}"
+          V="${R%%-build*}"
+          curl -sfL -o EIDOS.apk "https://github.com/${{ github.repository }}/releases/download/eidos-v$R/EIDOS-$V.apk"
+          ls -la EIDOS.apk
+      - name: Signature, permissions and alignment
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          "$BT/apksigner" verify --verbose --print-certs EIDOS.apk | tee sig.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" sig.txt
+          # The EIDOS release key (CN=EIDOS, O=Harry George).
+          grep -qi "certificate SHA-256 digest: 9d9ec8100436dc191d17f0c277b2bafd7d63ed0a557933cadb9d7b4412c79257" sig.txt
+          "$BT/aapt2" dump badging EIDOS.apk | grep -E "^package|sdkVersion|targetSdkVersion|uses-permission" | tee badging.txt
+          # Permissions Play Protect blocks for apps installed from a browser,
+          # chat app or file manager in India, plus other high-risk ones.
+          if grep -E "RECEIVE_SMS|READ_SMS|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|REQUEST_INSTALL_PACKAGES|QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|READ_CALL_LOG|READ_CONTACTS" badging.txt; then
+            echo "::error::A permission Play Protect treats as high-risk is declared."; exit 1
+          fi
+          "$BT/zipalign" -c -P 16 4 EIDOS.apk && echo "zip alignment: ok (4 bytes, 16 KB pages)" || echo "::warning::zipalign check failed"
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, update and open on an Android emulator (API 34)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install EIDOS.apk
+            adb install -r EIDOS.apk
+            adb shell am start -W -n com.harrygeorge.eidos/.MainActivity
+            sleep 15
+            adb shell pidof com.harrygeorge.eidos
+            adb exec-out screencap -p > launched.png
+            adb shell dumpsys package com.harrygeorge.eidos | grep -E "versionCode|versionName|targetSdk|signatures" | head -8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eidos-verify
+          path: |
+            sig.txt
+            badging.txt
+            launched.png
