@@ -597,7 +597,7 @@ class _DocViewerState extends State<DocViewer> {
           if (r?.data['org'] is Map && '${(r!.data['org'] as Map)['summary'] ?? ''}'.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text('Claude: ${(r!.data['org'] as Map)['summary']}', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
+              child: Text('Claude: ${(r.data['org'] as Map)['summary']}', style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5)),
             ),
           ConnectionsSection(id: widget.id),
         ]),

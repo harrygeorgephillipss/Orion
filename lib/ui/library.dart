@@ -207,7 +207,7 @@ class _NoteEditorState extends State<NoteEditor> {
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Text(
-                  'Claude: ${(rec!.data['org'] as Map)['summary']}',
+                  'Claude: ${(rec.data['org'] as Map)['summary']}',
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13.5),
                 ),
               ),

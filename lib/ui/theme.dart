@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 /// Motion shared by EIDOS: one ease, short durations, transform and opacity only.

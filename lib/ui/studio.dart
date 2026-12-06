@@ -501,9 +501,12 @@ class _VoiceBodyState extends State<VoiceBody> {
       });
       await _stt.listen(
         onResult: _onSpeech,
-        listenFor: const Duration(minutes: 5),
-        pauseFor: const Duration(seconds: 8),
-        listenOptions: SpeechListenOptions(partialResults: true, listenMode: ListenMode.dictation),
+        listenOptions: SpeechListenOptions(
+          partialResults: true,
+          listenMode: ListenMode.dictation,
+          listenFor: const Duration(minutes: 5),
+          pauseFor: const Duration(seconds: 8),
+        ),
       );
     } catch (_) {
       if (mounted) {

@@ -27,13 +27,22 @@ dependencies:
   file_picker: ">=10.0.0 <11.0.0"
   flutter_local_notifications: ">=19.0.0 <20.0.0"
   timezone: ">=0.10.0 <0.11.0"
-  workmanager: ">=0.9.0 <0.10.0"
+  # Exact: later 0.9.x releases of the federated packages do not compile
+  # together on Flutter 3.32 (workmanager_apple 0.9.4 vs platform_interface 0.9.4).
+  workmanager: 0.9.0+3
   supabase_flutter: ">=2.9.0 <2.13.0"
   http: ^1.2.2
   uuid: ^4.5.1
   intl: ^0.20.2
   url_launcher: ^6.3.0
   speech_to_text: ">=7.0.0 <8.0.0"
+
+# The workmanager family published together on 31 Aug 2025, pinned so pub
+# cannot mix it with later, incompatible platform packages.
+dependency_overrides:
+  workmanager_android: 0.9.0+2
+  workmanager_apple: 0.9.1+2
+  workmanager_platform_interface: 0.9.1+1
 
 dev_dependencies:
   flutter_test:
