@@ -169,10 +169,12 @@ void main() {
       await settle(t);
     }
 
-    await open(find.byKey(const Key('capture-note')), 'New note');
+    // Header actions first: once Home scrolls, finders treat the header as
+    // off stage.
     await open(find.byKey(const Key('action-search')), 'Search');
     await open(find.byKey(const Key('action-ai')), 'Intelligence');
     await open(find.byKey(const Key('action-you')), 'You');
+    await open(find.byKey(const Key('capture-note')), 'New note');
 
     const segments = {
       'Vault': ['All', 'Notes', 'Files', 'Links'],
