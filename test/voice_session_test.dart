@@ -157,8 +157,8 @@ void main() {
 
   test('a tap while Claude speaks interrupts and listens straight away', () async {
     final s = session(handsFree: true);
-    io.speaking = Completer<void>();
     await s.listen();
+    io.speaking = Completer<void>();
     io.words!('tell me a long story', true);
     await idle();
     expect(s.phase, VoicePhase.speaking);

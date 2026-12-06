@@ -39,11 +39,11 @@ class DeviceVoice implements VoiceIO {
     required void Function(double level) onLevel,
   }) =>
       _stt.listen(
-        localeId: localeId,
         onResult: (r) => onWords(r.recognizedWords, r.finalResult),
         // Android reports roughly -2..10 dB; map it to 0..1.
         onSoundLevelChange: (l) => onLevel(((l + 2) / 12).clamp(0.0, 1.0).toDouble()),
         listenOptions: SpeechListenOptions(
+          localeId: localeId,
           partialResults: true,
           listenMode: ListenMode.dictation,
           listenFor: const Duration(minutes: 2),
