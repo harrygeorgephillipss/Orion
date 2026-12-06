@@ -16,18 +16,18 @@ Status words: **Pass** (tested and passing), **Fail**, **Not run** (not tested y
 
 ## Status
 
-The status for this commit is filled in from the CI run that tested it (see the latest run in GitHub Actions).
+Filled in from CI run [47698095807](https://github.com/harrygeorgephillipss/Orion/actions/runs/47698095807) on commit 2aa8839 (7 December 2026): 57 shared tests, and 7 integration tests on each of the Android emulator and the iOS simulator, all passed. The later monochrome commit changes colours only and is checked by its own run. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
 
 | Requirement | Shared | Android CI | iOS CI | Android device | iPhone device |
 |---|---|---|---|---|---|
-| App builds (release) | n/a | Not run | Not run | Not run | Not run |
-| Local storage (SQLite, persist and reload) | n/a | Not run | Not run | Not run | Not run |
-| Encryption (AES-GCM, key in secure storage) | Not run | Not run | Not run | Not run | Not run |
-| Version history, trash, restore | n/a | Not run | Not run | Not run | Not run |
-| Conflict resolution and recovery | Not run | Not run | Not run | Not run | Not run |
-| Passphrase key wrapping (second device) | Not run | Not run | Not run | Not run | Not run |
-| Search | Not run | Not run | Not run | Not run | Not run |
-| Every screen opens (navigation) | n/a | Not run | Not run | Not run | Not run |
+| App builds (release) | n/a | Pass | Pass (unsigned) | Not run | Not run |
+| Local storage (SQLite, persist and reload) | n/a | Pass | Pass | Not run | Not run |
+| Encryption (AES-GCM, key in secure storage) | Pass | Pass | Pass | Not run | Not run |
+| Version history, trash, restore | n/a | Pass | Pass | Not run | Not run |
+| Conflict resolution and recovery | Pass | Pass | Pass | Not run | Not run |
+| Passphrase key wrapping (second device) | Pass | Pass | Pass | Not run | Not run |
+| Search | Pass | Pass | Pass | Not run | Not run |
+| Every screen opens (navigation) | n/a | Pass | Pass | Not run | Not run |
 | Biometric app lock and Vault | n/a | Not run | Not run | Not run | Not run |
 | Permissions prompts | n/a | Not run | Not run | Not run | Not run |
 | Audio recording and playback | n/a | Not run | Not run | Not run | Not run |
@@ -40,18 +40,18 @@ The status for this commit is filled in from the CI run that tested it (see the 
 | Music: import and playback (SOUND) | n/a | Not run | Not run | Not run | Not run |
 | Music: streaming services | n/a | Not built | Not built | Not built | Not built |
 | Claude (cloud function and direct key) | n/a | Not run | Not run | Not run | Not run |
-| Seeds from the brief (ORION, FIREX, Auralis) once | Not run | Not run | Not run | Not run | Not run |
-| Claude organizer: validate, apply, undo, no duplicate tasks | Not run | Not run | Not run | Not run | Not run |
+| Seeds from the brief (ORION, FIREX, Auralis) once | Not run | Pass | Pass | Not run | Not run |
+| Claude organizer: validate, apply, undo, no duplicate tasks | Pass | Pass | Pass | Not run | Not run |
 | Claude organizer with a real Claude response | n/a | Not run | Not run | Not run | Not run |
-| Minimal controls (dot tabs, dot choices, round check, no ripples) | Not run | Not run | Not run | Not run | Not run |
+| Minimal controls (dot tabs, dot choices, round check, no ripples) | Pass | Not run | Not run | Not run | Not run |
 | Voice pause/resume and spoken notes | n/a | Not run | Not run | Not run | Not run |
 | Files import, preview and save a copy | n/a | Not run | Not run | Not run | Not run |
 | Opening links (Vault) | n/a | Not run | Not run | Not run | Not run |
 | Talk with Claude (speech in, speech out) | n/a | Not run | Not run | Not run | Not run |
 | Pictures in notes and profile photo | n/a | Not run | Not run | Not run | Not run |
-| Offline use | n/a | Not run* | Not run* | Not run | Not run |
+| Offline use | n/a | Pass* | Pass* | Not run | Not run |
 
-\* All data is local-first, so offline use is the default path. The integration tests run with no cloud configured, which exercises it. Sync after reconnecting is in the device checklist.
+\* All data is local-first, so offline use is the default path. The integration tests run with no cloud configured, so every passing test ran offline. Sync after reconnecting is in the device checklist.
 
 ## Web edition (EIDOS on Claude)
 

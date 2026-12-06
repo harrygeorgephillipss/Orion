@@ -7,8 +7,9 @@ const kCalm = Duration(milliseconds: 260);
 
 /// EIDOS visual identity, shared by Android and iOS.
 ///
-/// Obsidian and porcelain with a single cobalt signal colour and a brass
-/// accent for progress. Platform fonts (SF Pro on iPhone, Roboto on Android)
+/// Obsidian and porcelain, monochrome: things at rest are grey and the chosen
+/// one lights up white (ink in the light theme). Brass is kept only for
+/// small progress and status marks. Platform fonts (SF Pro on iPhone, Roboto on Android)
 /// keep each platform feeling native; sizes, weights, colours, shapes and the
 /// mark are identical, so it is one product on both.
 class EidosColors {
@@ -24,8 +25,6 @@ class EidosColors {
   static const inkMute = Color(0xFF5D6371);
   static const lineLight = Color(0xFFDDE0E6);
 
-  static const cobalt = Color(0xFF7D98FF);
-  static const cobaltDeep = Color(0xFF3B5BDB);
   static const brass = Color(0xFFD9B26F);
   static const ember = Color(0xFFFF6B6B);
 }
@@ -42,7 +41,8 @@ class EidosTheme {
     final ink = dark ? EidosColors.porcelain : EidosColors.ink;
     final mute = dark ? EidosColors.mist : EidosColors.inkMute;
     final line = dark ? EidosColors.line : EidosColors.lineLight;
-    final primary = dark ? EidosColors.cobalt : EidosColors.cobaltDeep;
+    // No blue anywhere: the signal colour is the ink itself.
+    final primary = ink;
 
     final scheme = ColorScheme(
       brightness: b,
@@ -124,7 +124,7 @@ class EidosTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size(44, 44),
           elevation: 0,
-          backgroundColor: primary.withValues(alpha: dark ? 0.22 : 0.16),
+          backgroundColor: primary.withValues(alpha: dark ? 0.12 : 0.08),
           foregroundColor: primary,
           disabledBackgroundColor: surface2,
           shape: const StadiumBorder(),

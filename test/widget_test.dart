@@ -17,6 +17,16 @@ void main() {
     expect(EidosTheme.light().colorScheme.secondary, EidosColors.brass);
   });
 
+  test('selection is monochrome: grey at rest, white when chosen, no blue', () {
+    expect(EidosTheme.dark().colorScheme.primary, EidosColors.porcelain);
+    expect(EidosTheme.light().colorScheme.primary, EidosColors.ink);
+    expect(EidosTheme.dark().colorScheme.onSurfaceVariant, EidosColors.mist);
+    for (final t in [EidosTheme.dark(), EidosTheme.light()]) {
+      final c = t.colorScheme.primary;
+      expect((c.b - c.r).abs() < 0.05, isTrue, reason: 'the signal colour is neutral, not blue');
+    }
+  });
+
   testWidgets('the EIDOS mark renders in both themes', (t) async {
     await t.pumpWidget(host(const EidosMark(size: 48)));
     expect(find.byType(EidosMark), findsOneWidget);
