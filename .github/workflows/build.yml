@@ -108,7 +108,7 @@ jobs:
       # output, and the emulator below must install, update and open it.
       - name: Re-sign with tool/apk_sign.py and check with apksigner
         run: |
-          pip install --quiet cryptography
+          python3 -m pip install --quiet --break-system-packages cryptography
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass test-only \
             -alias test -keyalg RSA -keysize 3072 -validity 365 -dname "CN=EIDOS signing test"
           EIDOS_KEYSTORE_PASSWORD=test-only python3 tool/apk_sign.py sign "EIDOS-$EIDOS_VERSION.apk" resigned.apk "$RUNNER_TEMP/test.p12"
