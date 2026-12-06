@@ -16,7 +16,7 @@ Status words: **Pass** (tested and passing), **Fail**, **Not run** (not tested y
 
 ## Status
 
-Filled in from CI run [47698095807](https://github.com/harrygeorgephillipss/Orion/actions/runs/47698095807) on commit 2aa8839 (7 December 2026): 57 shared tests, and 7 integration tests on each of the Android emulator and the iOS simulator, all passed. The later monochrome commit changes colours only and is checked by its own run. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
+Filled in from CI run [47705061886](https://github.com/harrygeorgephillipss/Orion/actions/runs/47705061886) on commit 771e1da (7 December 2026): 72 shared tests, and 10 integration tests on each of the Android emulator and the iOS simulator, all passed. The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
 
 | Requirement | Shared | Android CI | iOS CI | Android device | iPhone device |
 |---|---|---|---|---|---|
@@ -47,11 +47,13 @@ Filled in from CI run [47698095807](https://github.com/harrygeorgephillipss/Orio
 | Voice pause/resume and spoken notes | n/a | Not run | Not run | Not run | Not run |
 | Files import, preview and save a copy | n/a | Not run | Not run | Not run | Not run |
 | Opening links (Vault) | n/a | Not run | Not run | Not run | Not run |
-| Talk with Claude: turn-taking (one message per phrase, hands-free, interrupt, errors, background) | Not run | Not run | Not run | Not run | Not run |
-| Talk with Claude: the phone's real speech recognition and voices | n/a | Not run | Not run | Not run | Not run |
-| Release-signed APK: apksigner, install, update, open | n/a | Not run | n/a | Not run | n/a |
+| Talk with Claude: turn-taking (one message per phrase, hands-free, interrupt, errors, background) | Pass | Pass | Pass | Not run | Not run |
+| Talk with Claude: the phone's real speech recognition and voices | n/a | Speaks only* | Speaks only* | Not run | Not run |
+| Release-signed APK: apksigner, install, update, open | n/a | Pass | n/a | Not run | n/a |
 | Pictures in notes and profile photo | n/a | Not run | Not run | Not run | Not run |
 | Offline use | n/a | Pass* | Pass* | Not run | Not run |
+
+\* *Speaks only*: the phone's own voice reads text without hanging. Live speech recognition needs a real microphone, so it is in the device checklist.
 
 \* All data is local-first, so offline use is the default path. The integration tests run with no cloud configured, so every passing test ran offline. Sync after reconnecting is in the device checklist.
 
