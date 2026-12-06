@@ -44,6 +44,18 @@ The status for this commit is filled in from the CI run that tested it (see the 
 
 \* All data is local-first. The integration tests run with no cloud configured, which is the offline path. Sync after reconnecting is in the device checklist.
 
+## Web edition (EIDOS on Claude)
+
+The web edition runs inside a Claude artifact and is tested separately. Headless Chromium drove every module twice: once with no Claude runtime (browser-only storage), and once with a simulated runtime (account storage, Claude, uploads, dictation, downloads). Both passed with no console errors. Covered:
+
+* notes, journal and mood, tasks, aspirations and milestones, creative pieces;
+* reel beats and the teleprompter;
+* version-history restore, trash and restore;
+* the encrypted Vault (create, unlock, save);
+* search, identity, backup download, chat, and dictation into a voice note.
+
+Still to check by hand on a phone: real uploads of photos, videos and music; dictation in the Claude app; read-aloud.
+
 ## Manual device checklist (run on one Android phone and one iPhone)
 
 1. Install EIDOS (Android: the APK from Actions. iPhone: a signed build, see BUILD_IOS.md).

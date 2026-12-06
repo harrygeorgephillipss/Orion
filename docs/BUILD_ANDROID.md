@@ -8,7 +8,7 @@ Android builds work on Windows, macOS or Linux, or entirely on GitHub with no co
 2. When the **Android** job is green, open the run and download **eidos-android-apk**.
 3. On the phone, open the APK and allow "Install unknown apps" for your browser or file manager if asked. EIDOS installs as **EIDOS**.
 
-This APK is signed with a debug key: fine for your own phones, not for the Play Store (see section C).
+**Signing.** When the repository has the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`, every APK is signed with the same EIDOS release key, so a new build installs over the old one and your data stays. Without them, CI falls back to a throwaway debug key, and you must uninstall before installing a newer build. Keep a private copy of the keystore: losing it means the next APK can't update the installed app.
 
 ## B. On a computer
 

@@ -141,13 +141,13 @@ class Store extends ChangeNotifier {
 
   // ---------- local changes ----------
 
-  Future<Rec> create(String type, Map<String, dynamic> data, {String? id, String? media}) async {
+  Future<Rec> create(String type, Map<String, dynamic> data, {String? id, String? media, int? createdAt}) async {
     final now = _now;
     final r = Rec(
       id: id ?? _uuid.v4(),
       type: type,
       data: Rec.deepCopy(data),
-      createdAt: now,
+      createdAt: createdAt ?? now,
       updatedAt: now,
       version: 1,
       deviceId: deviceId,

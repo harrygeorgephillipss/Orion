@@ -25,6 +25,11 @@ EIDOS is one personal ecosystem for Harry's writing, sound, plans and memory. It
 
 Detailed module design: [docs/MODULES.md](docs/MODULES.md).
 
+## Two editions, one identity
+
+* **The app** (this repository): Android and iPhone, offline-first. It has encrypted storage, Face ID and fingerprint unlock, real voice recording, reminders and background sync.
+* **The web edition**: [EIDOS on Claude](https://claude.ai/artifact/85uYfcSZZXEnBQwN2vpuwu). It has all thirteen modules, saved privately to your Claude account, so it works on any phone or laptop with no install. Claude, dictation and read-aloud are built in. It keeps backups as JSON files, which the app imports through **You › Import from the web edition**.
+
 ## How it is built
 
 * **Flutter 3.32.8 / Dart 3.8**, one shared codebase (`lib/`). Platform-specific behaviour is limited to navigation conventions, permissions and native settings.

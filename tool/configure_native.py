@@ -14,11 +14,13 @@ fetch, iOS 14 deployment target, AppDelegate with background-task wiring.
 import pathlib
 import plistlib
 import re
+import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ANDROID = ROOT / "android"
 IOS = ROOT / "ios"
+ICONS = ROOT / "assets/icon"
 BUNDLE_NAME = "EIDOS"
 IOS_TARGET = "14.0"
 
@@ -44,6 +46,41 @@ NOTIFICATION_RECEIVERS = """        <receiver android:exported="false" android:n
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
+"""
+
+ADAPTIVE_ICON = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+</adaptive-icon>
+"""
+
+ICON_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0B0C0F</color>
+</resources>
+"""
+
+# Release signing: used when android/key.properties exists (CI writes it from
+# repository secrets); otherwise the debug key is used.
+SIGNING_PROPS = """
+val eidosKeys = java.util.Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+"""
+
+SIGNING_CONFIG = """    signingConfigs {
+        create("eidosRelease") {
+            if (!eidosKeys.isEmpty()) {
+                storeFile = file(eidosKeys.getProperty("storeFile"))
+                storePassword = eidosKeys.getProperty("storePassword")
+                keyAlias = eidosKeys.getProperty("keyAlias")
+                keyPassword = eidosKeys.getProperty("keyPassword")
+            }
+        }
+    }
+
 """
 
 APP_DELEGATE = """import Flutter
@@ -140,8 +177,19 @@ def patch_android() -> None:
                 fail("compileOptions block not found in build.gradle.kts")
         if "desugar_jdk_libs" not in g:
             g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+        if "eidosKeys" not in g:
+            g, n = re.subn(r"\n(android\s*\{)", "\n" + SIGNING_PROPS + "\n\\1", g, count=1)
+            if n == 0:
+                fail("android { block not found in build.gradle.kts")
+            g, n = re.subn(r"(\n\s*buildTypes\s*\{)", "\n" + SIGNING_CONFIG.rstrip("\n") + "\\1", g, count=1)
+            if n == 0:
+                fail("buildTypes block not found in build.gradle.kts")
+            g = g.replace(
+                'signingConfig = signingConfigs.getByName("debug")',
+                'signingConfig = if (eidosKeys.isEmpty()) signingConfigs.getByName("debug") else signingConfigs.getByName("eidosRelease")',
+            )
         kts.write_text(g)
-        log("app/build.gradle.kts: minSdk 23, core library desugaring")
+        log("app/build.gradle.kts: minSdk 23, core library desugaring, release signing")
     elif groovy.exists():
         g = groovy.read_text()
         g = re.sub(r"minSdk(Version)?\s*=?\s*flutter\.minSdkVersion", "minSdkVersion 23", g)
@@ -155,6 +203,20 @@ def patch_android() -> None:
         log("app/build.gradle: minSdk 23, core library desugaring")
     else:
         fail("no app/build.gradle(.kts)")
+
+    res = ANDROID / "app/src/main/res"
+    copied = 0
+    for src in (ICONS / "android").glob("mipmap-*/*.png"):
+        dest = res / src.parent.name / src.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
+        copied += 1
+    if copied:
+        (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
+        (res / "mipmap-anydpi-v26/ic_launcher.xml").write_text(ADAPTIVE_ICON)
+        (res / "values").mkdir(parents=True, exist_ok=True)
+        (res / "values/ic_launcher_background.xml").write_text(ICON_BACKGROUND)
+        log(f"launcher icon: {copied} files + adaptive icon")
 
 
 def patch_ios() -> None:
@@ -199,6 +261,16 @@ def patch_ios() -> None:
         log(f"Podfile: platform :ios, '{IOS_TARGET}'")
     else:
         log("Podfile not generated yet (run again after `flutter build ios --config-only`)")
+
+    iconset = IOS / "Runner/Assets.xcassets/AppIcon.appiconset"
+    if iconset.exists():
+        n = 0
+        for src in (ICONS / "ios").glob("*.png"):
+            dest = iconset / src.name
+            if dest.exists():
+                shutil.copyfile(src, dest)
+                n += 1
+        log(f"app icon: {n} sizes")
 
     delegate = IOS / "Runner/AppDelegate.swift"
     if not delegate.exists():

@@ -59,5 +59,8 @@ A three-step setup:
 
 The screen then shows status, last sync, items waiting to sync, a "Sync now" button and sign-out. The You tab has **Recovery** (trash and conflict copies) and **Version history** on every item.
 
+## Moving data from the web edition
+**You › Import from the web edition** reads a backup file downloaded from EIDOS on Claude. Notes, journal pages, tasks, aspirations, creative pieces, conversations and identity come across with the same ids, so importing twice doesn't duplicate anything, and newer copies win. Spoken voice notes become notes tagged `voice`. Vault items stay in the web edition, because they are locked with the web Vault passphrase. So do photos, videos, music and recordings, because the files live in the web edition's storage.
+
 ## Search
 One search across every module except Identity, and the Vault unless it's open. Every word must match. Title matches rank highest, then tags, then the number of matches, with a small boost for recent items. Supports `#tag` and `in:journal`, and has type filter chips.

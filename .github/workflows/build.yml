@@ -54,6 +54,20 @@ jobs:
       - name: Apply EIDOS native settings
         run: python3 tool/configure_native.py android
       - run: flutter pub get
+      - name: Release signing key (from repository secrets, if set)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/eidos-release.jks"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/eidos-release.jks" "$KS_PASS" "$KEY_ALIAS" "$KS_PASS" > android/key.properties
+            echo "Signing with the EIDOS release key: new APKs install over old ones."
+          else
+            echo "::warning::No signing secrets set. The APK uses a throwaway debug key, so installing a newer build needs an uninstall first."
+          fi
       - name: Build release APK
         run: >
           flutter build apk --release

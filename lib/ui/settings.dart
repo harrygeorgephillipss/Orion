@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../core/backup.dart';
 import '../core/claude.dart';
 import '../core/cloud.dart';
 import '../core/record.dart';
@@ -843,6 +846,21 @@ class AboutPage extends StatelessWidget {
 class YouBody extends StatelessWidget {
   const YouBody({super.key});
 
+  Future<void> _importWeb(BuildContext c) async {
+    try {
+      final res = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['json'], withData: true);
+      if (res == null || res.files.isEmpty) return;
+      final f = res.files.single;
+      final text = f.bytes != null ? utf8.decode(f.bytes!) : (f.path != null ? await File(f.path!).readAsString() : '');
+      final report = await importWebBackup(svc.store, text);
+      if (c.mounted) toast(c, '$report');
+    } on FormatException catch (e) {
+      if (c.mounted) toast(c, e.message);
+    } catch (_) {
+      if (c.mounted) toast(c, 'Could not import that file.');
+    }
+  }
+
   void _go(BuildContext c, Widget page) => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => page));
 
   @override
@@ -882,6 +900,12 @@ class YouBody extends StatelessWidget {
           ListTile(leading: Icon(ios ? CupertinoIcons.chat_bubble_text : Icons.psychology_outlined), title: const Text('Claude'), subtitle: Text('Mode: ${svc.claude.mode}'), onTap: () => _go(c, const ClaudeSettingsPage())),
           ListTile(leading: Icon(ios ? CupertinoIcons.arrow_counterclockwise : Icons.restore), title: const Text('Recovery'), subtitle: Text('${svc.store.trash.length} in trash · ${svc.store.conflictCopies.length} conflict copies'), onTap: () => _go(c, const RecoveryPage())),
           ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Vault'), onTap: () => _go(c, const VaultGate(child: ModulePage(title: 'Vault', body: NotesBody(vault: true))))),
+          ListTile(
+            leading: Icon(ios ? CupertinoIcons.cloud_download : Icons.download_outlined),
+            title: const Text('Import from the web edition'),
+            subtitle: const Text('Bring in a backup file from EIDOS on Claude'),
+            onTap: () => _importWeb(c),
+          ),
           const SectionTitle('Appearance'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
