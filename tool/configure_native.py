@@ -63,8 +63,12 @@ ICON_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
 
 # Release signing: used when android/key.properties exists (CI writes it from
 # repository secrets); otherwise the debug key is used.
+# In build.gradle.kts, `java` names the Java plugin extension, so the class
+# is imported at the top of the file instead of written as java.util.Properties.
+SIGNING_IMPORT = "import java.util.Properties\n"
+
 SIGNING_PROPS = """
-val eidosKeys = java.util.Properties().apply {
+val eidosKeys = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
@@ -195,6 +199,8 @@ def patch_android() -> None:
                 fail("compileOptions block not found in build.gradle.kts")
         if "desugar_jdk_libs" not in g:
             g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+        if "import java.util.Properties" not in g:
+            g = SIGNING_IMPORT + g
         if "eidosKeys" not in g:
             g, n = re.subn(r"\n(android\s*\{)", "\n" + SIGNING_PROPS + "\n\\1", g, count=1)
             if n == 0:
