@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -308,6 +307,26 @@ void preloadIntro() {
 }
 
 Rect _src(ui.Image i) => Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble());
+
+/// Every intro picture (except the light wash) has this many transparent
+/// pixels around it.
+const int _pad = 4;
+
+/// Draws [img] so that its content (inside the margin) fills [box], clipped
+/// to [box]. Some renderers leave a faint line where a picture's rectangle
+/// ends (the Android emulator does); here that edge lies outside the clip.
+void _drawPicture(Canvas c, ui.Image img, Rect box, Paint paint) {
+  final sx = box.width / (img.width - 2 * _pad), sy = box.height / (img.height - 2 * _pad);
+  c.save();
+  c.clipRect(box);
+  c.drawImageRect(
+    img,
+    _src(img),
+    Rect.fromLTRB(box.left - _pad * sx, box.top - _pad * sy, box.right + _pad * sx, box.bottom + _pad * sy),
+    paint,
+  );
+  c.restore();
+}
 
 Paint _alpha(double a, {FilterQuality q = FilterQuality.medium}) => Paint()
   ..color = Color.fromRGBO(255, 255, 255, _clamp01(a))
@@ -627,7 +646,7 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     // The Greek word rises under it.
     final g = _pr(t, IntroTimeline.greek);
     if (g > 0) {
-      c.drawImageRect(img.greek, _src(img.greek), Rect.fromLTWH(460, 1600 + 30 * (1 - _out(g)), 160, 100), _alpha(1 - (1 - g) * (1 - g)));
+      _drawPicture(c, img.greek, Rect.fromLTWH(460, 1600 + 30 * (1 - _out(g)), 160, 100), _alpha(1 - (1 - g) * (1 - g)));
     }
   }
 
@@ -638,15 +657,15 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
         : t < IntroTimeline.glowDown.$1
             ? _out(_pr(t, IntroTimeline.glowUp))
             : 1 - 0.68 * _io(_pr(t, IntroTimeline.glowDown));
-    if (ga > 0.001) c.drawImageRect(img.glow, _src(img.glow), _markLocal, _alpha(ga));
+    if (ga > 0.001) _drawPicture(c, img.glow, _markLocal, _alpha(ga));
     // The crescent and the face, in the order they were drawn.
     final drawn = _revImg;
     if (t >= IntroTimeline.allStrokes) {
-      c.drawImageRect(img.mark, _src(img.mark), _markLocal, _alpha(1));
+      _drawPicture(c, img.mark, _markLocal, _alpha(1));
     } else if (drawn != null) {
-      c.drawImageRect(
+      _drawPicture(
+        c,
         drawn,
-        _src(drawn),
         _markLocal,
         Paint()
           // The drawing is white either way the phone reads its pixels.
@@ -685,8 +704,8 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
       final (x, w) = _letterBoxes[i];
       final left = kIntroWordBox.left + x, top = kIntroWordBox.top + dy;
       final soft = v * (1 - sharp), crisp = v * sharp;
-      if (soft > 0.002) c.drawImageRect(img.soft(i), _src(img.soft(i)), Rect.fromLTWH(left - 12, top - 12, w + 24, 121), _alpha(soft));
-      if (crisp > 0.002) c.drawImageRect(img.letter(i), _src(img.letter(i)), Rect.fromLTWH(left, top, w, 97), _alpha(crisp));
+      if (soft > 0.002) _drawPicture(c, img.soft(i), Rect.fromLTWH(left - 12, top - 12, w + 24, 121), _alpha(soft));
+      if (crisp > 0.002) _drawPicture(c, img.letter(i), Rect.fromLTWH(left, top, w, 97), _alpha(crisp));
     }
   }
 
@@ -701,14 +720,14 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     final word = _glide(introCover(size, kIntroWordBox), wordTo, _e - IntroGlide.wordDelay);
     // The settled glow leaves with the dark.
     final ga = 0.32 * (1 - fade);
-    if (ga > 0.002) c.drawImageRect(img.glow, _src(img.glow), mark, _alpha(ga));
+    if (ga > 0.002) _drawPicture(c, img.glow, mark, _alpha(ga));
     // White on the intro's black, turning to the header's colour as the app
     // shows through.
     final tint = Paint()
       ..colorFilter = ColorFilter.mode(Color.lerp(const Color(0xFFFFFFFF), _tint, fade)!, BlendMode.srcIn)
       ..filterQuality = FilterQuality.medium;
-    c.drawImageRect(img.mark, _src(img.mark), mark, tint);
-    c.drawImageRect(img.word, _src(img.word), word, tint);
+    _drawPicture(c, img.mark, mark, tint);
+    _drawPicture(c, img.word, word, tint);
   }
 
   static Rect _glide(Rect from, Rect to, double e) {
