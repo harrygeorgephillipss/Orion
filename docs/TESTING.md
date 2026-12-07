@@ -16,7 +16,7 @@ Status words: **Pass** (tested and passing), **Fail**, **Not run** (not tested y
 
 ## Status
 
-Filled in from CI run [47744738972](https://github.com/harrygeorgephillipss/Orion/actions/runs/47744738972) on commit 5edb2f2 (7 December 2026): 85 shared tests, and 15 integration tests on each of the Android emulator and the iOS simulator, all passed. The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
+Filled in from CI run [47790546752](https://github.com/harrygeorgephillipss/Orion/actions/runs/47790546752) (build 17) on commit 599aa90 (7 December 2026), app 0.3.0: 81 shared tests and the analyzer (no issues), and 13 integration tests on the Android emulator, all passed. The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it, taking screenshots through the intro. The iOS job of that run got no macOS runner from GitHub; the iOS column comes from run [47787069149](https://github.com/harrygeorgephillipss/Orion/actions/runs/47787069149) on commit 025b41f, which has the same code except the 4-pixel margins on the intro pictures, where all 13 integration tests passed on the iPhone simulator. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
 
 | Requirement | Shared | Android CI | iOS CI | Android device | iPhone device |
 |---|---|---|---|---|---|
@@ -28,6 +28,11 @@ Filled in from CI run [47744738972](https://github.com/harrygeorgephillipss/Orio
 | Passphrase key wrapping (second device) | Pass | Pass | Pass | Not run | Not run |
 | Search | Pass | Pass | Pass | Not run | Not run |
 | Every screen opens (navigation) | n/a | Pass | Pass | Not run | Not run |
+| Swipe between tabs; the tab bar follows; Back returns to Home | n/a | Pass | Pass | Not run | Not run |
+| Tab bar dot follows the page; list edges fade; entrance after the intro | Pass | n/a | n/a | Not run | Not run |
+| Intro drawn stroke by stroke by the phone's own renderer (lit pixels at 0 s, 1 s and 2.3 s)§ | Pass | Pass | Pass | Not run | Not run |
+| Intro hands over: the mark and name land in the header, the app is usable | Pass | Pass | Pass | Not run | Not run |
+| Intro on screen in the release build, black launch screen, no box around pictures | n/a | Pass (screenshots) | Not run | Not run | Not run |
 | Biometric app lock and Vault | n/a | Not run | Not run | Not run | Not run |
 | Permissions prompts | n/a | Not run | Not run | Not run | Not run |
 | Audio recording and playback | n/a | Not run | Not run | Not run | Not run |
@@ -57,6 +62,8 @@ Filled in from CI run [47744738972](https://github.com/harrygeorgephillipss/Orio
 | Offline use | n/a | Pass* | Pass* | Not run | Not run |
 
 † iOS keeps the key only in the Keychain (no second copy); the test checks that a missing key stops the app instead of replacing it.
+
+§ Lit pixels counted on the intro's own canvas, rendered by the device's graphics engine: Android emulator 0, 404 and 3,890 (320 × 640 screen); iPhone simulator 0, 1,106 and 5,803 (393 × 852). A GPU mask drew correctly on the iPhone but not on the Android emulator, so the strokes are drawn on the CPU instead.
 
 ‡ The simulator cannot grant notification permission inside a test, so only storage and scheduling logic ran there; the Android emulator checked that the phone holds each reminder, gets it back after it is dropped, and releases it when done.
 
@@ -91,10 +98,12 @@ Still to check by hand on a phone: real uploads of photos, videos and music; dic
 13. **Background:** leave the app closed for a few hours, then check "Last sync" in Cloud sync and the Activity log.
 14. **Offline:** in airplane mode, create items in every area. Reconnect and they sync and get organized.
 15. **SOUND:** import an MP3 or M4A named "Artist - Title", play, seek, shuffle, repeat. Artists and Albums group it. Ask Claude for a playlist: it only uses your tracks.
-16. **Claude:** Intelligence › Write replies and mentions items it used. Intelligence › Talk: speak, hear the answer, and it listens again (try English, Hindi, Malayalam). Journal › Ask Claude can keep a reply beside the entry without changing it. Creative › Ask Claude does what you write. A note can take a picture you choose or take. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
+16. **Claude:** Intelligence › Write to Claude replies and mentions items it used. Journal › Ask Claude can keep a reply beside the entry without changing it. Creative › Ask Claude does what you write. A note can take a picture you choose or take. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
 17. **Look and motion:** no ripples, grey boxes or underlines on tap anywhere; tabs and segments show a dot; pages fade in smoothly on a mid-range phone.
 18. **Layout:** a small phone, a large phone and landscape. On a tablet, the side rail appears.
 19. **Closing the app:** write a journal entry, take a photo, record a voice note, then swipe EIDOS away from Recents straight after. Open it again: all three are there, and the last words typed are kept.
 20. **Reminders with EIDOS closed:** Plan › Reminders › Remind me, "In 1 hour" or a time two minutes ahead. Allow notifications, Background and Auto-start when asked. Swipe EIDOS away and lock the phone: the reminder rings on time. Restart the phone with a reminder pending: it still rings.
+21. **Intro:** open EIDOS from closed. The screen is black, then a point of light draws the crescent and the face, the name rises letter by letter, and the mark and name glide into the header while Home settles in. There is no box or line around the mark. You › Appearance can switch it off; with the app lock on, Face ID or the fingerprint is asked for after it.
+22. **Swiping:** swipe left and right anywhere on a tab: the next tab follows your finger and settles; the tab bar's dot slides with it. Back from any tab returns to Home first.
 
 Record each result in the table above with the device model and OS version.
