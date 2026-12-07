@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:eidos/ui/intro.dart';
 import 'package:eidos/ui/minimal.dart';
 import 'package:eidos/ui/theme.dart';
@@ -24,17 +26,33 @@ void main() {
     expect(frame.width, greaterThanOrEqualTo(412));
   });
 
-  test('each stroke arrives at its own frame with a two-frame soft front', () {
+  test('each pixel arrives at its own frame with a two-frame soft front', () {
     expect(introRevealAlpha(10, 12), 0);
     expect(introRevealAlpha(11, 12), closeTo(0, 1e-9));
     expect(introRevealAlpha(12, 12), closeTo(0.5, 1e-9));
     expect(introRevealAlpha(13, 12), closeTo(1, 1e-9));
-    // Pixels the reference never drew (the halo) arrive with the flare.
     expect(introRevealAlpha(256, 255), 1);
-    final m = introRevealMatrix(30);
-    expect(m, hasLength(20));
-    expect(m[15], -127.5);
-    expect(m[19], 127.5 * 30 + 127.5);
+  });
+
+  test('strokes are drawn in the order, and at the frame, the reference drew them', () {
+    // Five pixels: drawn at frames 5, 10 and 10, a halo pixel (255) and an
+    // empty one.
+    final r = StrokeReveal(5, 1, Uint8List.fromList([255, 200, 255, 120, 0]), Uint8List.fromList([5, 10, 10, 255, 3]));
+    int a(int p) => r.pixels[p * 4 + 3];
+    expect(r.strokePixels, 3);
+    expect(r.advance(2), isFalse);
+    expect([for (var p = 0; p < 5; p++) a(p)], [0, 0, 0, 0, 0]);
+    expect(r.advance(5), isTrue);
+    expect(a(0), 128, reason: 'the soft front: half way in');
+    r.advance(6);
+    expect(a(0), 255);
+    expect(a(1), 0);
+    r.advance(12);
+    expect(a(1), 200, reason: 'keeps the mark\'s own soft edges');
+    expect(a(2), 255);
+    expect(a(3), 0, reason: 'the halo waits for the flare');
+    expect(a(4), 0, reason: 'empty pixels stay empty');
+    expect(r.pixels[0], a(0), reason: 'premultiplied white');
   });
 
   test('the header images keep the intro images\' proportions', () {

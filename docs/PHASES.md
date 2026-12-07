@@ -8,7 +8,17 @@ Status words:
 
 "Built" never means "tested on a phone". What has run where is in [TESTING.md](TESTING.md).
 
-## Phase 2 (this release, app 0.2.0 and web edition 2.0)
+## App 0.3.0 (7 Dec 2026)
+
+| Request | App (Android + iOS) | Web edition | Notes |
+|---|---|---|---|
+| Intro when the app starts, drawn as an interface (not a video), animated the way the reference video is, with no skip | Built | No | Drawn live from the reference's measured timings; the drawing order of every pixel comes from the video. See MODULES.md › Intro. |
+| After the intro, the mark and the name move smoothly to where they sit in the header | Built | No | Separate easings across and up, so the path curves; the app settles in around them. |
+| Side swipe opens the next tab, smoothly, with fades | Built | No | Soft page settle, crossfade between neighbouring tabs, sliding dot in the tab bar. |
+| Fade at the edges when scrolling up or down | Built | No | Top and bottom edges of every list. |
+| Remove the AI talk-back | Removed | Removed | Spoken notes (speech to text) stay. |
+
+## Phase 2 (app 0.2.0 and web edition 2.0)
 
 | Brief item | App (Android + iOS) | Web edition | Notes |
 |---|---|---|---|

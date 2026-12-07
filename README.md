@@ -6,7 +6,7 @@ EIDOS is one personal ecosystem for Harry's writing, sound, plans and memory. It
 
 ## What's inside
 
-Five tabs, the same on Android and iPhone: **Home · Vault · Create · Plan · SOUND**, with Search, Intelligence and You on every tab.
+Five tabs, the same on Android and iPhone: **Home · Vault · Create · Plan · SOUND**, under one header with Search, Intelligence and You. Swipe sideways to move between tabs. EIDOS opens with its intro, drawn live (not a video), after which the mark and the name glide into the header.
 
 | Area | What it does |
 |---|---|

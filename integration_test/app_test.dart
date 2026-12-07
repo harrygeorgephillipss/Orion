@@ -2,6 +2,7 @@
 // (.github/workflows/build.yml). Each test name carries the platform so the
 // logs show exactly which platform each result came from.
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:eidos/app.dart';
@@ -18,7 +19,6 @@ import 'package:eidos/core/services.dart';
 import 'package:eidos/core/store.dart';
 import 'package:eidos/ui/intro.dart';
 import 'package:eidos/ui/studio.dart';
-import 'package:eidos/ui/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -324,11 +324,20 @@ void main() {
       final box = introCanvasKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final img = await box.toImage(pixelRatio: 1);
       final data = (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      final w = img.width;
       img.dispose();
-      var n = 0;
+      var n = 0, x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;
       for (var i = 0; i < data.lengthInBytes; i += 4) {
-        if (data.getUint8(i) > 140) n++;
+        if (data.getUint8(i) > 140) {
+          n++;
+          final x = (i ~/ 4) % w, y = (i ~/ 4) ~/ w;
+          x0 = math.min(x0, x);
+          y0 = math.min(y0, y);
+          x1 = math.max(x1, x);
+          y1 = math.max(y1, y);
+        }
       }
+      debugPrint('[$os] intro at ${at.toStringAsFixed(2)} s: $n bright pixels${n > 0 ? ' in ($x0, $y0)-($x1, $y1)' : ''}, canvas ${box.size}');
       return (at, n);
     }
 

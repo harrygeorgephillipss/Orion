@@ -138,10 +138,45 @@ jobs:
           script: |
             adb install resigned.apk
             adb install -r resigned.apk
-            adb shell am start -W -n com.harrygeorge.eidos/.MainActivity
-            sleep 15
+            adb shell settings put global transition_animation_scale 1
+            adb shell settings put global window_animation_scale 1
+            adb shell settings put global animator_duration_scale 1
+            adb shell am start -n com.harrygeorge.eidos/.MainActivity
+            adb exec-out screencap -p > intro-01.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-02.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-03.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-04.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-05.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-06.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-07.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-08.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-09.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-10.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-11.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-12.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-13.png
+            sleep 0.4
+            adb exec-out screencap -p > intro-14.png
+            sleep 0.4
+            sleep 4
             adb shell pidof com.harrygeorge.eidos
             adb exec-out screencap -p > launched.png
+            adb shell settings put global transition_animation_scale 0
+            adb shell settings put global window_animation_scale 0
+            adb shell settings put global animator_duration_scale 0
+            for f in intro-*.png launched.png; do echo "EIDOS-SHOT $f $(base64 -w0 "$f")"; done
             adb uninstall com.harrygeorge.eidos
             flutter test integration_test --reporter expanded
       - uses: actions/upload-artifact@v4
@@ -152,6 +187,7 @@ jobs:
             sig.txt
             badging.txt
             launched.png
+            intro-*.png
 
   ios:
     name: iOS · unsigned build + simulator tests

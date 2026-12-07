@@ -2,12 +2,15 @@
 
 Version 0.1 was designed around Harry without a written brief. Version 0.2 follows his EIDOS master brief; [PHASES.md](PHASES.md) maps each item of it to what is built. The look is minimal and dark: no ripples or highlight boxes, selection shown by colour and a small dot, and smooth transform-and-opacity motion.
 
-Navigation: **Home · Vault (All, Notes, Files, Links, Private) · Create (Journal, Voice, Visual, Creative) · Plan (Today, Tasks, Habits, Projects, Calendar) · SOUND**, with Search, Intelligence and You on every tab.
+Navigation: **Home · Vault (All, Notes, Files, Links, Private) · Create (Journal, Voice, Visual, Creative) · Plan (Today, Reminders, Tasks, Habits, Projects, Calendar) · SOUND**. One header serves every tab: the mark and name, sync status, Search, Intelligence and You. Swipe sideways anywhere to move between tabs: the page follows your finger, settles softly on the next tab, and the two crossfade as they pass. The tab bar shows icons only, grey at rest; the current one lights up and a dot under it slides with the page. Back returns to Home before it leaves the app. Lists soften at their top and bottom edges while you scroll.
+
+## Intro
+EIDOS opens with its intro, drawn live rather than played as a video, and following the reference animation move for move: a point of light swells at the crescent's tail and travels round drawing it, the face draws itself stroke by stroke in the reference's order, the lines flare and settle as the picture rises, the letters rise out of soft focus, then the rule opens and the Greek word rises under it. There is no skip. After six seconds the mark and the name glide into the header (across and up on separate easings, so the path curves) while the rest of the app settles in around them, row by row. The phone's launch screen is plain black so nothing flashes before it. With the phone's reduce-motion setting the intro shows the finished picture briefly and fades; with the app lock on it fades to the lock screen, and Face ID or the fingerprint is asked for after it. **You › Appearance › Play the intro when EIDOS opens** switches it off.
 
 Every module stores its data as versioned, encrypted records (see ARCHITECTURE.md), so each one syncs, searches, keeps history and can be recovered in the same way.
 
 ## Home
-Greeting (the name from Identity), date and time, quick capture (Note, Voice, Photo, Task), then widgets: today's priorities, upcoming tasks, journal, active projects, recent Vault items, recent recordings, music and Claude's status. Customize Home hides and reorders them.
+Greeting (the name from Identity), date and time, quick capture (Note, Voice, Photo, Task, each a thin grey ring), then widgets: today's priorities, upcoming tasks, journal, active projects, recent Vault items, recent recordings, music and Claude's status. Customize Home hides and reorders them.
 
 ## Files and links · `doc`, `link`
 Files are copied into EIDOS unchanged and sync encrypted; images and text files preview, everything can be saved back out. Links open in the browser or app that owns them. Every Vault item has tags, a collection, a project, favorite and pin, and a **Connections** list: its project, items it links, items linking to it, where it came from, and items sharing a tag.

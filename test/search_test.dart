@@ -46,7 +46,7 @@ void main() {
   });
 
   test('snippets centre on the match', () {
-    final s = snippet('a ' * 100 + 'needle ' + 'b ' * 100, ['needle']);
+    final s = snippet('${'a ' * 100}needle ${'b ' * 100}', ['needle']);
     expect(s, contains('needle'));
     expect(s.startsWith('…'), isTrue);
   });

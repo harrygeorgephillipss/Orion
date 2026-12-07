@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -12,7 +14,8 @@ import 'package:flutter/services.dart';
 /// point of light swells at the crescent's tail and travels round drawing the
 /// crescent; the face draws itself stroke by stroke in the reference's order
 /// (assets/intro/reveal.png holds, for every pixel of the mark, the frame it
-/// appeared in); the lines flare and settle while the picture rises; the
+/// appeared in, and [StrokeReveal] draws them in that order); the lines flare
+/// and settle while the picture rises; the
 /// letters rise one by one out of soft focus; the rule opens from the centre
 /// and the Greek word rises under it. All timings were measured from the
 /// reference. Then the mark and the name glide into the header while the app
@@ -144,20 +147,98 @@ Rect introCover(Size size, Rect box) {
   return Rect.fromLTWH(ox + box.left * k, oy + box.top * k, box.width * k, box.height * k);
 }
 
-/// Colour matrix that turns the reveal map into a mask for frame [f]
-/// (thirtieths of a second): alpha = (f - T) / 2 + 0.5 for a pixel drawn at
-/// frame T, so each stroke arrives with a two-frame soft front. The
-/// translation column is in 0..255, as Flutter expects.
-List<double> introRevealMatrix(double f) => <double>[
-      0, 0, 0, 0, 255,
-      0, 0, 0, 0, 255,
-      0, 0, 0, 0, 255,
-      -127.5, 0, 0, 0, 127.5 * f + 127.5,
-    ];
+/// How much of a pixel drawn at frame [drawnAt] shows when the drawing is
+/// at frame [f] (thirtieths of a second): each stroke arrives with a
+/// two-frame soft front.
+double introRevealAlpha(double f, int drawnAt) => _clamp01((f - drawnAt) / 2 + 0.5);
 
-/// The mask alpha [introRevealMatrix] gives a pixel drawn at frame [drawnAt]
-/// (0..255) when the drawing is at frame [f].
-double introRevealAlpha(double f, int drawnAt) => _clamp01(-127.5 * drawnAt / 255 + (127.5 * f + 127.5) / 255);
+/// The mark drawn stroke by stroke, as in the reference: every pixel appears
+/// at the frame it appeared in the video. Only the pixels at the drawing
+/// front change from one frame to the next. The result is uploaded as an
+/// ordinary picture, which every phone's graphics engine draws the same way
+/// (a GPU mask did not behave the same on every renderer).
+@visibleForTesting
+class StrokeReveal {
+  StrokeReveal(this.width, this.height, Uint8List alpha, Uint8List drawnAt)
+      : _alpha = alpha,
+        _at = drawnAt,
+        pixels = Uint8List(width * height * 4) {
+    // The mark's pixels that the reference drew, in the order it drew them
+    // (a counting sort by frame). The halo (255) arrives with the flare.
+    final count = List<int>.filled(256, 0);
+    var n = 0;
+    for (var p = 0; p < width * height; p++) {
+      if (alpha[p] > 0 && drawnAt[p] < 255) {
+        count[drawnAt[p]]++;
+        n++;
+      }
+    }
+    final next = List<int>.filled(256, 0);
+    for (var k = 1; k < 256; k++) {
+      next[k] = next[k - 1] + count[k - 1];
+    }
+    final order = Int32List(n);
+    for (var p = 0; p < width * height; p++) {
+      if (alpha[p] > 0 && drawnAt[p] < 255) order[next[drawnAt[p]]++] = p;
+    }
+    _order = order;
+  }
+
+  /// From the decoded mark and its timing map (the same size).
+  static Future<StrokeReveal?> fromImages(ui.Image mark, ui.Image timing) async {
+    final m = await mark.toByteData(format: ui.ImageByteFormat.rawStraightRgba);
+    final r = await timing.toByteData(format: ui.ImageByteFormat.rawRgba);
+    if (m == null || r == null || mark.width != timing.width || mark.height != timing.height) return null;
+    final mb = m.buffer.asUint8List(m.offsetInBytes, m.lengthInBytes);
+    final rb = r.buffer.asUint8List(r.offsetInBytes, r.lengthInBytes);
+    final n = mark.width * mark.height;
+    final alpha = Uint8List(n), at = Uint8List(n);
+    for (var p = 0; p < n; p++) {
+      alpha[p] = mb[p * 4 + 3];
+      at[p] = rb[p * 4];
+    }
+    return StrokeReveal(mark.width, mark.height, alpha, at);
+  }
+
+  final int width;
+  final int height;
+  final Uint8List _alpha;
+  final Uint8List _at;
+  late final Int32List _order;
+  int _done = 0;
+
+  /// The drawing so far: white, premultiplied RGBA.
+  final Uint8List pixels;
+
+  /// Pixels the reference drew (the halo excepted).
+  int get strokePixels => _order.length;
+
+  /// Moves the drawing on to frame [f]. True when a pixel changed.
+  bool advance(double f) {
+    var changed = false;
+    while (_done < _order.length && _at[_order[_done]] <= f - 1) {
+      final p = _order[_done++];
+      _set(p, _alpha[p]);
+      changed = true;
+    }
+    for (var j = _done; j < _order.length; j++) {
+      final p = _order[j];
+      final at = _at[p];
+      if (at >= f + 1) break;
+      _set(p, (_alpha[p] * introRevealAlpha(f, at)).round());
+      changed = true;
+    }
+    return changed;
+  }
+
+  void _set(int p, int a) {
+    final i = p * 4;
+    pixels[i] = a;
+    pixels[i + 1] = a;
+    pixels[i + 2] = a;
+    pixels[i + 3] = a;
+  }
+}
 
 class _IntroImages {
   _IntroImages(this.all);
@@ -244,6 +325,12 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
   bool _fly = false;
   Rect? _markTo, _wordTo;
 
+  /// The stroke-by-stroke drawing and its latest uploaded picture.
+  StrokeReveal? _rev;
+  ui.Image? _revImg;
+  bool _revBusy = false;
+  bool _revDirty = false;
+
   @override
   void initState() {
     super.initState();
@@ -256,11 +343,18 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     introPhase.value = IntroPhase.playing;
     introClock.value = -1;
     introTime.value = 0;
-    _IntroImages.load().then((img) {
+    _IntroImages.load().then((img) async {
+      StrokeReveal? rev;
+      try {
+        rev = await StrokeReveal.fromImages(img.mark, img.reveal);
+      } catch (e) {
+        debugPrint('EIDOS intro: strokes appear at once ($e)');
+      }
       if (!mounted || _gone) {
         img.dispose();
         return;
       }
+      _rev = rev;
       setState(() => _img = img);
       _reduced = widget.reduceMotion ?? _platformReduce;
       _start = _reduced ? IntroTimeline.handoff - 0.7 : 0;
@@ -276,6 +370,7 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     if (_handoffAt == null) {
       _t = math.min(_start + s, IntroTimeline.handoff);
       introTime.value = _t;
+      _drawStrokes();
       if (_start + s >= IntroTimeline.handoff) _beginHandoff(s);
     }
     final at = _handoffAt;
@@ -302,6 +397,35 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
   }
 
   double get _fadeFor => _reduced ? 0.3 : IntroGlide.fade;
+
+  /// Advances the stroke-by-stroke drawing and uploads it when it changed;
+  /// one upload at a time, always the newest drawing.
+  void _drawStrokes() {
+    final rev = _rev;
+    if (rev == null) return;
+    if (_t >= IntroTimeline.allStrokes) {
+      // From here the finished mark is drawn directly.
+      _rev = null;
+      _revImg?.dispose();
+      _revImg = null;
+      return;
+    }
+    final f = _t * 30;
+    if (f > 3 && rev.advance(f)) _revDirty = true;
+    if (!_revDirty || _revBusy) return;
+    _revDirty = false;
+    _revBusy = true;
+    ui.decodeImageFromPixels(Uint8List.fromList(rev.pixels), rev.width, rev.height, ui.PixelFormat.rgba8888, (pic) {
+      _revBusy = false;
+      if (!mounted || _gone || _rev == null) {
+        pic.dispose();
+        return;
+      }
+      _revImg?.dispose();
+      _revImg = pic;
+      _frame.value++;
+    });
+  }
 
   void _beginHandoff(double s) {
     _handoffAt = s;
@@ -341,10 +465,15 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     introClock.value = kIntroIdle;
     if (!mounted) return;
     setState(() => _gone = true);
-    final img = _img;
+    final img = _img, rev = _revImg;
     _img = null;
+    _revImg = null;
+    _rev = null;
     // After this frame: the canvas is gone before the images are released.
-    WidgetsBinding.instance.addPostFrameCallback((_) => img?.dispose());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      img?.dispose();
+      rev?.dispose();
+    });
   }
 
   @override
@@ -352,6 +481,7 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     _ticker?.dispose();
     _frame.dispose();
     _img?.dispose();
+    _revImg?.dispose();
     if (introPhase.value != IntroPhase.done) {
       introPhase.value = IntroPhase.done;
       introClock.value = kIntroIdle;
@@ -466,23 +596,19 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
             : 1 - 0.68 * _io(_pr(t, IntroTimeline.glowDown));
     if (ga > 0.001) c.drawImageRect(img.glow, _src(img.glow), _markLocal, _alpha(ga));
     // The crescent and the face, in the order they were drawn.
-    final f = t * 30;
+    final drawn = _revImg;
     if (t >= IntroTimeline.allStrokes) {
       c.drawImageRect(img.mark, _src(img.mark), _markLocal, _alpha(1));
-    } else if (f > 3) {
-      c.saveLayer(_markLocal, Paint());
-      c.drawImageRect(img.mark, _src(img.mark), _markLocal, _alpha(1));
+    } else if (drawn != null) {
       c.drawImageRect(
-        img.reveal,
-        _src(img.reveal),
+        drawn,
+        _src(drawn),
         _markLocal,
         Paint()
-          ..blendMode = BlendMode.dstIn
-          ..colorFilter = ColorFilter.matrix(introRevealMatrix(f))
-          // No mipmaps: the map's values are moments, not colours to blend.
-          ..filterQuality = FilterQuality.low,
+          // The drawing is white either way the phone reads its pixels.
+          ..colorFilter = const ColorFilter.mode(Color(0xFFFFFFFF), BlendMode.srcIn)
+          ..filterQuality = FilterQuality.medium,
       );
-      c.restore();
     }
     // The point of light that draws them.
     final grow = math.pow(_pr(t, IntroTimeline.dot), 0.7).toDouble();
