@@ -124,7 +124,7 @@ class _HomeBodyState extends State<HomeBody> {
         final a = svc.store.list(RecType.project).where((p) => p.data['status'] == 'active').take(3).toList();
         if (a.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          QuietHeader('Active projects', action: 'All', onAction: () => goTo(3, segment: 3)),
+          QuietHeader('Active projects', action: 'All', onAction: () => goTo(3, segment: 4)),
           for (final p in a)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),

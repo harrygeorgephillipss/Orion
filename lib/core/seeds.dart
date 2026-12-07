@@ -1,75 +1,15 @@
 import 'record.dart';
 import 'store.dart';
 
-/// Starting data from Harry's brief. Fixed ids, so every device (and every
-/// re-run) creates each item at most once, and a deleted seed stays deleted.
-/// Seeds are written with [Store.seed]: a real edit from any device replaces
-/// them during sync without producing conflict copies.
-const kProjectOrion = 'project-orion';
-const kProjectFirex = 'project-firex';
-const kProjectAuralis = 'project-auralis';
-
-final seedProjects = <String, Map<String, dynamic>>{
-  kProjectOrion: {
-    'title': 'ORION',
-    'status': 'active',
-    'description':
-        'Smart-home safety and automation. Detects household hazards and triggers safety responses. Aura is the AI assistant inside ORION.',
-    'goals': ['Detect gas, smoke, flame and temperature hazards', 'Respond automatically with ventilation, alarm and alerts', 'Reach a tested, safe prototype'],
-    'milestones': [
-      {'text': 'Complete prototype', 'done': false},
-      {'text': 'Backend and real-time communication', 'done': false},
-      {'text': 'Hardware integration', 'done': false},
-      {'text': 'Independent Aura AI', 'done': false},
-      {'text': 'Android application', 'done': false},
-      {'text': 'Testing and safety validation', 'done': false},
-    ],
-    'inventory': [
-      'Arduino UNO',
-      'MQ-2 gas/smoke sensor',
-      'Flame sensor',
-      'DHT22 temperature/humidity sensor',
-      '12V exhaust fan',
-      '5V ultrasonic mist maker',
-      'Single-channel 5V relay',
-      'Active emergency buzzer',
-      'MG995 servo',
-      'SG90 servo',
-      'LEDs',
-      'SIM800C GSM module',
-      '16x2 I2C LCD',
-    ],
-    'notes':
-        'ORION is the project and the app. Aura is the AI assistant inside ORION. ESP32 is reserved for later. The water sensor is out of scope, as are IR and ultrasonic sensors.',
-    'resources': <Map<String, dynamic>>[],
-    'related': <String>[],
-    'tags': ['electronics', 'arduino', 'safety'],
-  },
-  kProjectFirex: {
-    'title': 'FIREX',
-    'status': 'archived',
-    'description': 'An earlier fire and hazard detection prototype. Kept separate from ORION.',
-    'goals': <String>[],
-    'milestones': <Map<String, dynamic>>[],
-    'inventory': <String>[],
-    'notes': 'Historical record. Connect it to ORION only on purpose.',
-    'resources': <Map<String, dynamic>>[],
-    'related': <String>[],
-    'tags': ['electronics'],
-  },
-  kProjectAuralis: {
-    'title': 'Auralis',
-    'status': 'idea',
-    'description': 'An exploratory music app concept about listening, discovery and personal libraries.',
-    'goals': <String>[],
-    'milestones': <Map<String, dynamic>>[],
-    'inventory': <String>[],
-    'notes': 'Kept in the ideas archive.',
-    'resources': <Map<String, dynamic>>[],
-    'related': <String>[],
-    'tags': ['music', 'apps'],
-  },
-};
+/// Starting data. Fixed ids, so every device (and every re-run) creates each
+/// item at most once, and a deleted seed stays deleted. Seeds are written with
+/// [Store.seed]: a real edit from any device replaces them during sync
+/// without producing conflict copies.
+///
+/// Earlier versions started with three example projects. Harry asked for his
+/// project details to be removed, so they are no longer created, and copies
+/// already on a phone are removed when the app starts.
+const retiredProjectSeeds = ['project-orion', 'project-firex', 'project-auralis'];
 
 /// Non-sensitive identity details from the brief. Private fields (birth,
 /// family, schools, other names) start empty for Harry to fill in himself.
@@ -105,8 +45,15 @@ const seedIdentity = <String, dynamic>{
 
 /// Creates missing seeds and upgrades 0.1 data. Safe to call on every start.
 Future<void> ensureSeeds(Store store) async {
-  for (final e in seedProjects.entries) {
-    if (store.get(e.key) == null) await store.seed(RecType.project, e.value, id: e.key);
+  for (final id in retiredProjectSeeds) {
+    final r = store.get(id);
+    if (r == null || r.deleted) continue;
+    if (r.syncedVersion > 0) {
+      // Other devices know it: a tombstone (hidden from Trash) tells them too.
+      await store.delete(id);
+    } else {
+      await store.purge(id);
+    }
   }
 
   final id = store.get(kIdentityId);

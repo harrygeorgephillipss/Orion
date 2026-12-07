@@ -97,6 +97,7 @@ class _NoteEditorState extends State<NoteEditor> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _title = TextEditingController(text: r.title);
     _body = TextEditingController(text: r.body);
@@ -134,8 +135,15 @@ class _NoteEditorState extends State<NoteEditor> {
     _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     final data = _collect();
     final id = widget.id;
@@ -343,6 +351,7 @@ class _JournalEditorState extends State<JournalEditor> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _body = TextEditingController(text: r.body);
     _tags = TextEditingController(text: r.tags.join(', '));
@@ -374,8 +383,15 @@ class _JournalEditorState extends State<JournalEditor> {
     _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     final d = _collect();
     final id = widget.id;
@@ -495,9 +511,11 @@ class _JournalEditorState extends State<JournalEditor> {
 Future<void> addVisual(BuildContext c, ImageSource src, {bool video = false}) async {
   try {
     final picker = ImagePicker();
+    await notePendingCapture(video: video);
     final XFile? x = video
-        ? await picker.pickVideo(source: src, maxDuration: const Duration(seconds: 60))
+        ? await picker.pickVideo(source: src, maxDuration: const Duration(minutes: 5))
         : await picker.pickImage(source: src, imageQuality: 88, maxWidth: 2400);
+    await clearPendingCapture();
     if (x == null) return;
     final name = await Media.adopt(x.path);
     final r = await svc.store.create(
@@ -517,7 +535,9 @@ Future<Rec?> addPicture(BuildContext c, {required String owner, ImageSource? sou
   final src = source ?? await pickImageSource(c);
   if (src == null) return null;
   try {
+    await notePendingCapture(video: false, owner: owner);
     final x = await ImagePicker().pickImage(source: src, imageQuality: 88, maxWidth: 2400);
+    await clearPendingCapture();
     if (x == null) return null;
     final name = await Media.adopt(x.path);
     return await svc.store.create(
@@ -647,6 +667,7 @@ class _VisualViewerState extends State<VisualViewer> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _caption = TextEditingController(text: '${r.data['caption'] ?? ''}');
     _file = svc.sync.fetchMedia(r);
@@ -663,8 +684,15 @@ class _VisualViewerState extends State<VisualViewer> {
     await svc.store.patch(widget.id, {'caption': _caption.text});
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save();
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     _save();
     _caption.dispose();

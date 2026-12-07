@@ -40,7 +40,12 @@ Filled in from CI run [47705061886](https://github.com/harrygeorgephillipss/Orio
 | Music: import and playback (SOUND) | n/a | Not run | Not run | Not run | Not run |
 | Music: streaming services | n/a | Not built | Not built | Not built | Not built |
 | Claude (cloud function and direct key) | n/a | Not run | Not run | Not run | Not run |
-| Seeds from the brief (ORION, FIREX, Auralis) once | Not run | Pass | Pass | Not run | Not run |
+| Earlier example projects removed; identity kept | Pass | Not run | Not run | Not run | Not run |
+| Saved items, photos, videos and voice notes survive closing and reopening | n/a | Not run | Not run | Not run | Not run |
+| Data key: never replaced while items exist; restored from its copy; recovery screen | Not run | Not run | Not run | Not run | Not run |
+| Background task leaves records alone while the app is open | n/a | Not run | Not run | Not run | Not run |
+| Reminders: stored, held by the phone, put back, stopped when done | Not run | Not run | Not run | Not run | Not run |
+| Voice note cut short by closing is kept | n/a | Not run | Not run | Not run | Not run |
 | Claude organizer: validate, apply, undo, no duplicate tasks | Pass | Pass | Pass | Not run | Not run |
 | Claude organizer with a real Claude response | n/a | Not run | Not run | Not run | Not run |
 | Minimal controls (dot tabs, dot choices, round check, no ripples) | Pass | Not run | Not run | Not run | Not run |
@@ -78,16 +83,18 @@ Still to check by hand on a phone: real uploads of photos, videos and music; dic
 5. **Spoken note:** tap "Speak a note instead", say a sentence, stop. The text is saved as a voice note.
 6. **Video:** record a 10-second video. It plays in the viewer.
 7. **Reminder:** add a task two minutes ahead with "Remind me". The notification arrives (allow a few minutes' delay on Android). Mark a daily repeating task done: tomorrow's copy appears once.
-8. **Cloud:** set up sync on both phones with the same email and passphrase. ORION appears once on both; edit a milestone on one and it updates on the other without a conflict copy.
+8. **Cloud:** set up sync on both phones with the same email and passphrase. a project appears once on both; edit a milestone on one and it updates on the other without a conflict copy.
 9. **Cross-platform data:** a note made on Android appears on the iPhone. A voice note recorded on the iPhone plays on Android. A photo and a file from either appear on the other.
 10. **Conflict:** put both phones in airplane mode, edit the same note differently on each, then reconnect and sync both. One version wins and the other is in You › Recovery › Conflict copies. Version history shows both.
 11. **Recovery:** delete a note on one phone, sync, and see it in Trash on the other. Restore it, and it returns on both.
-12. **Claude organizing:** with Claude configured, write a note that mentions ORION and something you need to buy. Within a minute of closing it, Intelligence › Activity shows it organized; Undo puts it back. Switch to Suggest mode and confirm nothing changes until Apply.
+12. **Claude organizing:** with Claude configured, write a note that mentions a project and something you need to buy. Within a minute of closing it, Intelligence › Activity shows it organized; Undo puts it back. Switch to Suggest mode and confirm nothing changes until Apply.
 13. **Background:** leave the app closed for a few hours, then check "Last sync" in Cloud sync and the Activity log.
 14. **Offline:** in airplane mode, create items in every area. Reconnect and they sync and get organized.
 15. **SOUND:** import an MP3 or M4A named "Artist - Title", play, seek, shuffle, repeat. Artists and Albums group it. Ask Claude for a playlist: it only uses your tracks.
 16. **Claude:** Intelligence › Write replies and mentions items it used. Intelligence › Talk: speak, hear the answer, and it listens again (try English, Hindi, Malayalam). Journal › Ask Claude can keep a reply beside the entry without changing it. Creative › Ask Claude does what you write. A note can take a picture you choose or take. Wellbeing is only used when switched on in the chat. Try Cloud mode and Direct mode.
 17. **Look and motion:** no ripples, grey boxes or underlines on tap anywhere; tabs and segments show a dot; pages fade in smoothly on a mid-range phone.
 18. **Layout:** a small phone, a large phone and landscape. On a tablet, the side rail appears.
+19. **Closing the app:** write a journal entry, take a photo, record a voice note, then swipe EIDOS away from Recents straight after. Open it again: all three are there, and the last words typed are kept.
+20. **Reminders with EIDOS closed:** Plan › Reminders › Remind me, "In 1 hour" or a time two minutes ahead. Allow notifications, Background and Auto-start when asked. Swipe EIDOS away and lock the phone: the reminder rings on time. Restart the phone with a reminder pending: it still rings.
 
 Record each result in the table above with the device model and OS version.

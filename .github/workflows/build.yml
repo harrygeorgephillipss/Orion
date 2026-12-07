@@ -98,7 +98,7 @@ jobs:
           make_latest: false
           body: |
             EIDOS app for Android, built from the `eidos` branch (commit ${{ github.sha }}).
-            This is Harry's personal EIDOS app, not the ORION project.
+            This is Harry's personal EIDOS app.
             Integration test results for this build are in the Actions run.
             CI signs this file with a temporary key. Harry's copy is the same build
             re-signed with the EIDOS release key (tool/apk_sign.py).

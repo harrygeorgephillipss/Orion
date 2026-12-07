@@ -124,6 +124,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     final d = r.data;
     _title = TextEditingController(text: r.title);
@@ -174,8 +175,15 @@ class _ProjectEditorState extends State<ProjectEditor> {
     _changed();
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     final d = _collect();
     final id = widget.id;
@@ -191,8 +199,6 @@ class _ProjectEditorState extends State<ProjectEditor> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final done = _ms.where((m) => m['done'] == true).length;
-    final title = _title.text.toUpperCase();
-    final showInventory = _inventory.isNotEmpty || title.contains('ORION') || title.contains('FIREX');
     return Scaffold(
       appBar: AppBar(title: const Text('Project'), actions: editorActions(context, widget.id)),
       body: SafeArea(
@@ -262,7 +268,7 @@ class _ProjectEditorState extends State<ProjectEditor> {
               for (final t in tasks.take(30)) TaskTile(rec: t),
             ]);
           }),
-          if (showInventory) _ListEditor(title: 'Inventory', items: _inventory, hint: 'Add a component', onChanged: () => _now(() {})),
+          _ListEditor(title: 'Inventory', items: _inventory, hint: 'Add a component', onChanged: () => _now(() {})),
           _ListEditor(
             title: 'Resources',
             items: _resources,

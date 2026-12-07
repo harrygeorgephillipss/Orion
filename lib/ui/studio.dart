@@ -79,6 +79,7 @@ class _CreationEditorState extends State<CreationEditor> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _title = TextEditingController(text: r.title);
     _body = TextEditingController(text: r.body);
@@ -106,8 +107,15 @@ class _CreationEditorState extends State<CreationEditor> {
     _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     final d = _collect();
     final id = widget.id;
@@ -346,8 +354,9 @@ class VoiceBody extends StatefulWidget {
   State<VoiceBody> createState() => _VoiceBodyState();
 }
 
-class _VoiceBodyState extends State<VoiceBody> {
+class _VoiceBodyState extends State<VoiceBody> with WidgetsBindingObserver {
   final AudioRecorder _rec = AudioRecorder();
+  String? _recId;
   final AudioPlayer _player = AudioPlayer();
   final SpeechToText _stt = SpeechToText();
   bool _recording = false;
@@ -369,6 +378,7 @@ class _VoiceBodyState extends State<VoiceBody> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _state = _player.playerStateStream.listen((s) {
       if (s.processingState == ProcessingState.completed && mounted) {
         setState(() => _playing = null);
@@ -377,12 +387,27 @@ class _VoiceBodyState extends State<VoiceBody> {
     });
   }
 
+  /// Android gives an app in the background only silence from the
+  /// microphone, so a recording ends (and is saved) when EIDOS is left.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_recording && (state == AppLifecycleState.paused || state == AppLifecycleState.hidden)) _stop();
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _amp?.cancel();
     _state?.cancel();
-    if (_recording) _rec.stop();
+    if (_recording) {
+      // Leaving the Voice screen keeps what was recorded.
+      final id = _recId;
+      final ms = _elapsed;
+      _rec.stop().whenComplete(() {
+        if (id != null && svc.store.get(id) != null) svc.store.patch(id, {'durationMs': ms, 'recording': false});
+      });
+    }
     if (_listening) _stt.stop();
     _rec.dispose();
     _player.dispose();
@@ -404,11 +429,21 @@ class _VoiceBodyState extends State<VoiceBody> {
         return;
       }
       await _player.stop();
-      _name = Media.newName('m4a');
+      // On Android, ADTS AAC: a recording cut short (the phone closing EIDOS)
+      // still plays up to where it stopped.
+      final ext = Platform.isAndroid ? 'aac' : 'm4a';
+      _name = Media.newName(ext);
       await _rec.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 128000, sampleRate: 44100),
+        RecordConfig(encoder: Platform.isAndroid ? AudioEncoder.aacAdts : AudioEncoder.aacLc, bitRate: 128000, sampleRate: 44100),
         path: Media.file(_name!).path,
       );
+      // Saved from the first second, so nothing is lost if the app is closed.
+      final r = await svc.store.create(
+        RecType.voice,
+        {'title': 'Voice · ${fmtWhen(DateTime.now())}', 'durationMs': 0, 'ext': ext, 'text': '', 'tags': <String>[], 'recording': true},
+        media: _name,
+      );
+      _recId = r.id;
       _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
         if (mounted) setState(() => _level = ((a.current + 50) / 50).clamp(0.0, 1.0));
       });
@@ -462,12 +497,21 @@ class _VoiceBodyState extends State<VoiceBody> {
       _level = 0;
     });
     final name = out != null ? p.basename(out) : _name;
-    if (name == null || !Media.file(name).existsSync()) return;
-    await svc.store.create(
-      RecType.voice,
-      {'title': 'Voice · ${fmtWhen(DateTime.now())}', 'durationMs': ms, 'ext': 'm4a', 'text': '', 'tags': <String>[]},
-      media: name,
-    );
+    final id = _recId;
+    _recId = null;
+    if (name == null || !Media.file(name).existsSync()) {
+      if (id != null) await svc.store.purge(id);
+      return;
+    }
+    if (id != null && svc.store.get(id) != null) {
+      await svc.store.patch(id, {'durationMs': ms, 'recording': false});
+    } else {
+      await svc.store.create(
+        RecType.voice,
+        {'title': 'Voice · ${fmtWhen(DateTime.now())}', 'durationMs': ms, 'ext': Media.extOf(name), 'text': '', 'tags': <String>[]},
+        media: name,
+      );
+    }
   }
 
   // Speak a note: live transcription by the phone's own speech service.
@@ -673,6 +717,7 @@ class _VoiceEditorState extends State<VoiceEditor> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _title = TextEditingController(text: r.title);
     _text = TextEditingController(text: '${r.data['text'] ?? ''}');
@@ -698,8 +743,15 @@ class _VoiceEditorState extends State<VoiceEditor> {
     _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     _save(_collect());
     editorClosed(widget.id);
@@ -1392,4 +1444,20 @@ class _PlaylistPageState extends State<PlaylistPage> {
       ),
     );
   }
+}
+
+/// Voice notes that were still recording when EIDOS was closed: keep the
+/// audio that was saved, and drop entries whose file never got written.
+Future<int> finishInterruptedRecordings() async {
+  var kept = 0;
+  for (final r in svc.store.list(RecType.voice).where((r) => r.data['recording'] == true)) {
+    final f = r.media == null ? null : Media.file(r.media!);
+    if (f != null && f.existsSync() && f.lengthSync() > 0) {
+      await svc.store.patch(r.id, {'recording': false, 'interrupted': true});
+      kept++;
+    } else {
+      await svc.store.purge(r.id);
+    }
+  }
+  return kept;
 }

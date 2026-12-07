@@ -31,7 +31,7 @@ Take a photo, pick one from the library, or record a video of up to 60 seconds, 
 Tasks have a title, notes, an optional date and time, and an optional reminder. They are grouped as Overdue, Today, Upcoming, Anytime and Done. Reminders are local notifications. After each sync, every device re-schedules the reminders for synced tasks, so a task added on one phone also reminds on the other.
 
 ## Projects · `project`
-Name, status (Idea, Active, Paused, Done, Archived), description, goals, milestones with progress, tasks, inventory, resources, notes, tags and related projects. ORION (with its hardware inventory and roadmap), FIREX (archived, separate) and Auralis (idea) are there from the start. 0.1 aspirations are copied into projects.
+Name, status (Idea, Active, Paused, Done, Archived), description, goals, milestones with progress, tasks, inventory, resources, notes, tags and related projects. Projects start empty. 0.1 aspirations are copied into projects.
 
 ## Habits · `habit`
 Small daily things with a round check, a streak and the last fourteen days as dots. No scores.

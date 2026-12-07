@@ -1,7 +1,7 @@
 name: eidos
 description: "EIDOS: one personal ecosystem for writing, sound, plans and memory. Android and iOS from one Flutter codebase."
 publish_to: 'none'
-version: 0.2.1+3
+version: 0.2.2+4
 
 environment:
   sdk: ">=3.8.0 <4.0.0"

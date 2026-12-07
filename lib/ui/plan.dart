@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../core/conflict.dart';
 import '../core/notify.dart';
+import '../core/reminders.dart' as rem;
 import '../core/record.dart';
 import 'common.dart';
 import 'minimal.dart';
@@ -47,27 +50,11 @@ Future<DateTime?> pickDateTime(BuildContext c, DateTime initial, {bool withTime 
   return DateTime(d.year, d.month, d.day, t?.hour ?? 9, t?.minute ?? 0);
 }
 
-DateTime? taskDue(Rec r) {
-  final v = r.data['due'];
-  return v is num ? DateTime.fromMillisecondsSinceEpoch(v.toInt()) : null;
-}
+DateTime? taskDue(Rec r) => rem.dueOf(r);
 
-/// Makes this device's scheduled reminders match the synced tasks, so a task
-/// created on one phone also reminds on the other.
-Future<void> reconcileReminders() async {
-  final now = DateTime.now();
-  for (final r in svc.store.list(RecType.task)) {
-    final due = taskDue(r);
-    if (r.data['remind'] == true && r.data['done'] != true && due != null && due.isAfter(now)) {
-      await Notifier.schedule(r.id, r.displayTitle, 'Planned in EIDOS', due);
-    } else {
-      await Notifier.cancel(r.id);
-    }
-  }
-  for (final r in svc.store.trash.where((r) => r.type == RecType.task)) {
-    await Notifier.cancel(r.id);
-  }
-}
+/// Makes this device's scheduled reminders match the stored ones, so a
+/// reminder survives the app being closed, the phone restarting, and sync.
+Future<void> reconcileReminders() => rem.reconcileReminders(svc.store);
 
 // =================================================================== Planner
 
@@ -91,7 +78,8 @@ Future<void> toggleTask(String id, bool done) async {
   await svc.store.patch(id, {'done': done, 'doneAt': done ? DateTime.now().millisecondsSinceEpoch : null});
   final rep = '${r.data['repeat'] ?? 'none'}';
   final due = taskDue(r);
-  if (done && rep != 'none' && due != null) {
+  // A repeating reminder is repeated by the phone; done stops it.
+  if (done && rep != 'none' && due != null && r.data['kind'] != 'reminder') {
     final next = switch (rep) {
       'daily' => DateTime(due.year, due.month, due.day + 1, due.hour, due.minute),
       'weekly' => DateTime(due.year, due.month, due.day + 7, due.hour, due.minute),
@@ -430,4 +418,365 @@ Map<String, dynamic>? nextMilestone(Rec r) {
     if (m['done'] != true) return m.cast<String, dynamic>();
   }
   return null;
+}
+
+// ================================================================= Reminders
+
+String _repeatShort(String r) => switch (r) {
+      'daily' => 'Every day',
+      'weekly' => 'Every week',
+      'monthly' => 'Every month',
+      _ => 'Once',
+    };
+
+/// Reminders: what EIDOS will ring for, soonest first. Each one is stored
+/// like any other item, and the phone rings it at its time whether or not
+/// EIDOS is open.
+class RemindersBody extends StatefulWidget {
+  const RemindersBody({super.key});
+
+  @override
+  State<RemindersBody> createState() => _RemindersBodyState();
+}
+
+class _RemindersBodyState extends State<RemindersBody> with WidgetsBindingObserver {
+  bool _notifications = true;
+  bool _exact = true;
+  bool _battery = true;
+  String _maker = '';
+
+  static const _makersWithAutostart = ['vivo', 'iqoo', 'oppo', 'realme', 'xiaomi', 'redmi', 'poco', 'oneplus', 'huawei', 'honor'];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    final n = await Notifier.notificationsAllowed();
+    final e = await Notifier.canExact();
+    final b = await Notifier.batteryUnrestricted();
+    final m = await Notifier.manufacturer();
+    if (mounted) {
+      setState(() {
+        _notifications = n;
+        _exact = e;
+        _battery = b;
+        _maker = m;
+      });
+    }
+  }
+
+  bool get _hasAutostart => _makersWithAutostart.any(_maker.contains);
+
+  Widget _reliability(BuildContext c) {
+    final cs = Theme.of(c).colorScheme;
+    final vivo = _maker.contains('vivo') || _maker.contains('iqoo');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Keep reminders on time', style: Theme.of(c).textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Text(
+          vivo
+              ? 'vivo phones stop apps that are cleared from Recents, and their reminders with them. Allow these once:'
+              : 'Your phone can pause EIDOS in the background. Allow these once:',
+          style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13.5, height: 1.45),
+        ),
+        const SizedBox(height: 10),
+        Wrap(spacing: 22, runSpacing: 8, children: [
+          if (!_notifications)
+            QuietAction(
+              key: const Key('allow-notifications'),
+              icon: Icons.notifications_none_rounded,
+              label: 'Notifications',
+              onTap: () async {
+                await Notifier.requestPermission();
+                await _check();
+              },
+            ),
+          if (!_exact)
+            QuietAction(
+              icon: Icons.alarm_rounded,
+              label: 'Exact times',
+              onTap: () async {
+                await Notifier.requestPermission();
+                await _check();
+              },
+            ),
+          if (!_battery)
+            QuietAction(
+              key: const Key('allow-background'),
+              icon: Icons.battery_saver_outlined,
+              label: 'Background',
+              onTap: () async {
+                await Notifier.askBatteryUnrestricted();
+              },
+            ),
+          if (_hasAutostart)
+            QuietAction(
+              icon: Icons.restart_alt_rounded,
+              label: 'Auto-start',
+              onTap: () async {
+                final maker = await Notifier.openAutostart();
+                if (!maker && c.mounted) toast(c, 'In App info, open Battery and choose "Allow background activity" or "No restrictions".');
+              },
+            ),
+        ]),
+        if (vivo) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Also lock EIDOS in Recents (pull its card down until a lock shows), so "clear all" leaves it alone.',
+            style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5, height: 1.45),
+          ),
+        ],
+        if (_notifications && _exact && _battery)
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () async {
+                await svc.prefs.set('reminders_help_done', '1');
+                if (mounted) setState(() {});
+              },
+              child: Text('Done', style: TextStyle(color: cs.onSurface)),
+            ),
+          ),
+      ]),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: svc.store,
+      builder: (c, _) {
+        final now = DateTime.now();
+        final upcoming = rem.upcomingReminders(svc.store, now: now);
+        final missed = svc.store
+            .list(RecType.task)
+            .where((r) => rem.wantsReminder(r) && rem.nextOccurrence(rem.dueOf(r)!, '${r.data['repeat'] ?? 'none'}', now) == null)
+            .toList()
+          ..sort((a, b) => rem.dueOf(b)!.compareTo(rem.dueOf(a)!));
+        final dismissed = svc.prefs.get('reminders_help_done', '0') == '1';
+        final needsHelp = Platform.isAndroid && (!_notifications || !_exact || !_battery || (_hasAutostart && !dismissed));
+        return ListView(padding: const EdgeInsets.only(bottom: 120), children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: QuietAction(
+                key: const Key('remind-me'),
+                icon: Icons.add_alarm_outlined,
+                label: 'Remind me',
+                onTap: () => showReminderSheet(c),
+              ),
+            ),
+          ),
+          if (needsHelp && (upcoming.isNotEmpty || !_notifications || !_battery)) _reliability(c),
+          if (upcoming.isEmpty && missed.isEmpty)
+            const EmptyHint(
+              icon: Icons.notifications_none_rounded,
+              title: 'No reminders yet',
+              text: 'Tap Remind me. Each reminder is saved, and your phone rings it at its time even when EIDOS is closed.',
+            ),
+          if (upcoming.isNotEmpty) const QuietHeader('Coming up'),
+          for (final (r, at) in upcoming) _ReminderTile(rec: r, at: at),
+          if (missed.isNotEmpty) const QuietHeader('Earlier'),
+          for (final r in missed) _ReminderTile(rec: r, at: rem.dueOf(r)!, past: true),
+        ]);
+      },
+    );
+  }
+}
+
+class _ReminderTile extends StatelessWidget {
+  const _ReminderTile({required this.rec, required this.at, this.past = false});
+  final Rec rec;
+  final DateTime at;
+  final bool past;
+
+  @override
+  Widget build(BuildContext context) {
+    final repeat = '${rec.data['repeat'] ?? 'none'}';
+    return QuietTile(
+      key: Key('reminder-${rec.id}'),
+      title: rec.displayTitle,
+      subtitle: '${fmtWhen(at)}${repeat == 'none' ? '' : ' · ${_repeatShort(repeat)}'}',
+      leading: RoundCheck(
+        value: false,
+        label: 'Done',
+        onChanged: (_) async {
+          await toggleTask(rec.id, true);
+          if (context.mounted) toast(context, past || repeat == 'none' ? 'Done.' : 'Done. This reminder won\'t ring again.');
+        },
+      ),
+      onTap: () => showReminderSheet(context, rec: rec),
+    );
+  }
+}
+
+Future<void> showReminderSheet(BuildContext c, {Rec? rec}) => showModalBottomSheet<void>(
+      context: c,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ReminderSheet(rec: rec),
+    );
+
+class _ReminderSheet extends StatefulWidget {
+  const _ReminderSheet({this.rec});
+  final Rec? rec;
+
+  @override
+  State<_ReminderSheet> createState() => _ReminderSheetState();
+}
+
+class _ReminderSheetState extends State<_ReminderSheet> {
+  late final TextEditingController _what = TextEditingController(text: widget.rec?.title ?? '');
+  DateTime? _when;
+  String _repeat = 'none';
+
+  @override
+  void initState() {
+    super.initState();
+    final r = widget.rec;
+    if (r != null) {
+      _when = rem.dueOf(r);
+      _repeat = '${r.data['repeat'] ?? 'none'}';
+    }
+  }
+
+  @override
+  void dispose() {
+    _what.dispose();
+    super.dispose();
+  }
+
+  DateTime _at(int dayOffset, int hour, [int minute = 0]) {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day + dayOffset, hour, minute);
+  }
+
+  List<(String, DateTime)> get _quick {
+    final n = DateTime.now();
+    final inHour = DateTime(n.year, n.month, n.day, n.hour, n.minute).add(const Duration(hours: 1));
+    final evening = n.hour < 19 ? _at(0, 19) : _at(1, 19);
+    return [('In 1 hour', inHour), (n.hour < 19 ? 'This evening' : 'Tomorrow evening', evening), ('Tomorrow morning', _at(1, 9))];
+  }
+
+  Future<void> _save() async {
+    final what = _what.text.trim();
+    if (what.isEmpty) {
+      toast(context, 'What should EIDOS remind you about?');
+      return;
+    }
+    final when = _when;
+    if (when == null) {
+      toast(context, 'Pick a time.');
+      return;
+    }
+    if (_repeat == 'none' && !when.isAfter(DateTime.now())) {
+      toast(context, 'That time has passed. Pick a later one.');
+      return;
+    }
+    if (!svc.testMode) await Notifier.requestPermission();
+    final data = {
+      ...?widget.rec?.data,
+      'title': what,
+      'due': when.millisecondsSinceEpoch,
+      'remind': true,
+      'repeat': _repeat,
+      'kind': 'reminder',
+      'done': false,
+      'priority': widget.rec?.data['priority'] ?? 'normal',
+      'subtasks': widget.rec?.data['subtasks'] ?? <Map<String, dynamic>>[],
+      'notes': widget.rec?.data['notes'] ?? '',
+    };
+    final Rec r = widget.rec == null ? await svc.store.create(RecType.task, data) : await svc.store.edit(widget.rec!.id, data);
+    await reconcileReminders();
+    final held = (await Notifier.pendingIds()).contains(Notifier.idFor(r.id));
+    if (!mounted) return;
+    Navigator.pop(context);
+    if (!held && Notifier.ready) {
+      toast(context, 'Saved. Notifications are off for EIDOS, so it may not ring. Allow them in Plan › Reminders.');
+    } else {
+      final next = rem.nextOccurrence(when, _repeat, DateTime.now()) ?? when;
+      toast(context, 'I\'ll remind you ${fmtWhen(next)}.');
+    }
+  }
+
+  Future<void> _delete() async {
+    final r = widget.rec;
+    if (r == null) return;
+    await svc.store.delete(r.id);
+    await Notifier.cancel(r.id);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            key: const Key('reminder-what'),
+            controller: _what,
+            autofocus: widget.rec == null,
+            textCapitalization: TextCapitalization.sentences,
+            style: const TextStyle(fontSize: 18),
+            decoration: const InputDecoration(hintText: 'Remind me to…', border: InputBorder.none),
+          ),
+          const SizedBox(height: 10),
+          Wrap(spacing: 18, runSpacing: 2, children: [
+            for (final (label, at) in _quick)
+              DotChip(label: label, on: _when != null && _when!.isAtSameMomentAs(at), onTap: () => setState(() => _when = at)),
+            DotChip(
+              key: const Key('reminder-pick'),
+              label: 'Pick a time',
+              on: _when != null && !_quick.any((q) => q.$2.isAtSameMomentAs(_when!)),
+              onTap: () async {
+                final picked = await pickDateTime(context, _when ?? _at(0, DateTime.now().hour + 1));
+                if (picked != null && mounted) setState(() => _when = picked);
+              },
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+            _when == null ? 'No time yet' : fmtWhen(_when!),
+            key: const Key('reminder-when'),
+            style: TextStyle(color: _when == null ? cs.onSurfaceVariant : cs.onSurface, fontSize: 15),
+          ),
+          const SizedBox(height: 16),
+          DotChoice<String>(
+            options: repeats,
+            selected: _repeat,
+            labelOf: _repeatShort,
+            onChanged: (v) => setState(() => _repeat = v ?? 'none'),
+          ),
+          const SizedBox(height: 22),
+          Row(children: [
+            if (widget.rec != null)
+              TextButton(onPressed: _delete, child: Text('Delete', style: TextStyle(color: cs.onSurfaceVariant))),
+            const Spacer(),
+            FilledButton(key: const Key('reminder-save'), onPressed: _save, child: const Text('Save')),
+          ]),
+        ]),
+      ),
+    );
+  }
 }

@@ -25,3 +25,5 @@ key.properties
 *.keystore
 *.p12
 *.mobileprovision
+
+__pycache__/

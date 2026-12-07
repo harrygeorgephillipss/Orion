@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +20,78 @@ import 'studio.dart';
 import 'vault.dart';
 
 Services get svc => Services.I;
+
+// ------------------------------------------------ saving before the app closes
+
+final Map<Object, Future<void> Function()> _openEditors = {};
+
+/// An open editor registers how to save itself at once. When the app is
+/// left (home button, app switcher, screen off) everything open is saved,
+/// so closing EIDOS from Recents never loses the last words typed.
+void keepSaving(Object editor, Future<void> Function() saveNow) => _openEditors[editor] = saveNow;
+
+void stopSaving(Object editor) => _openEditors.remove(editor);
+
+Future<void> saveEverythingNow() async {
+  for (final save in List.of(_openEditors.values)) {
+    try {
+      await save();
+    } catch (e) {
+      debugPrint('EIDOS: save on close failed: $e');
+    }
+  }
+}
+
+// ------------------------------------- pictures taken while Android closed EIDOS
+
+const _kPendingCapture = 'pending_capture';
+
+/// Remembers what a camera or library pick is for, in case Android stops
+/// EIDOS while the camera is open (phones short on memory do).
+Future<void> notePendingCapture({required bool video, String? owner}) =>
+    svc.prefs.set(_kPendingCapture, jsonEncode({'video': video, if (owner != null) 'owner': owner}));
+
+Future<void> clearPendingCapture() => svc.prefs.set(_kPendingCapture, '');
+
+/// After such a restart, saves the photo or video the camera returned.
+/// Returns how many were saved.
+Future<int> recoverLostCapture() async {
+  if (!Platform.isAndroid) return 0;
+  final raw = svc.prefs.get(_kPendingCapture, '');
+  LostDataResponse lost;
+  try {
+    lost = await ImagePicker().retrieveLostData();
+  } catch (_) {
+    return 0;
+  }
+  if (lost.isEmpty) {
+    if (raw.isNotEmpty) await clearPendingCapture();
+    return 0;
+  }
+  Map<String, dynamic> ctx = {};
+  try {
+    if (raw.isNotEmpty) ctx = (jsonDecode(raw) as Map).cast<String, dynamic>();
+  } catch (_) {}
+  final owner = ctx['owner'] is String && svc.store.get(ctx['owner'] as String) != null ? ctx['owner'] as String : null;
+  final files = lost.files ?? (lost.file == null ? const <XFile>[] : [lost.file!]);
+  var saved = 0;
+  for (final x in files) {
+    try {
+      final name = await Media.adopt(x.path);
+      final video = lost.type == RetrieveType.video || Media.isVideo(name);
+      await svc.store.create(
+        RecType.visual,
+        {'caption': '', 'kind': video ? 'video' : 'photo', 'ext': Media.extOf(name), 'date': dayKey(DateTime.now()), if (owner != null) 'attachedTo': owner},
+        media: name,
+      );
+      saved++;
+    } catch (e) {
+      debugPrint('EIDOS: could not keep a recovered capture: $e');
+    }
+  }
+  await clearPendingCapture();
+  return saved;
+}
 
 bool isCupertino(BuildContext c) {
   final p = Theme.of(c).platform;

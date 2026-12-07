@@ -1,7 +1,7 @@
 # EIDOS roadmap
 
 ## Phase 2 (0.2.0): the master brief
-Five-tab minimal design, Vault repository (files, links, collections, favorites, connections), Projects with ORION, FIREX and Auralis, habits, calendar, repeating tasks with subtasks and priorities, weekly review, Voice pause/resume and spoken notes, SOUND library views and playlists, the Claude organizer with permission modes and undo, the Intelligence screen, the Identity dossier with per-section switches, and the restricted Wellbeing page. Item by item: [PHASES.md](PHASES.md).
+Five-tab minimal design, Vault repository (files, links, collections, favorites, connections), Projects, habits, calendar, repeating tasks with subtasks and priorities, weekly review, Voice pause/resume and spoken notes, SOUND library views and playlists, the Claude organizer with permission modes and undo, the Intelligence screen, the Identity dossier with per-section switches, and the restricted Wellbeing page. Item by item: [PHASES.md](PHASES.md).
 
 ## Phase 1 (0.1.0)
 All thirteen modules on Android and iOS from one codebase. Local-first encrypted storage, end-to-end encrypted sync with versioning and conflict copies, version history and trash, biometric app lock and Vault, local reminders, background sync, Claude by cloud function or direct key. CI builds both platforms and tests them on an emulator and a simulator.

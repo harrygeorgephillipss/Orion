@@ -3,10 +3,12 @@ import 'package:uuid/uuid.dart';
 
 import 'conflict.dart';
 import 'crypto.dart';
+import 'datakey.dart';
 import 'db.dart';
 import 'media.dart';
 import 'record.dart';
 import 'search.dart';
+import 'seeds.dart';
 
 class Revision {
   Revision({
@@ -50,7 +52,11 @@ class Store extends ChangeNotifier {
   CryptoBox get box => _box;
   List<int> get keyBytes => _box.keyBytes;
 
+  /// When this store last read the database.
+  int loadedAt = 0;
+
   Future<void> load() async {
+    loadedAt = DateTime.now().millisecondsSinceEpoch;
     _recs.clear();
     unreadable = 0;
     for (final row in await _db.records()) {
@@ -122,7 +128,7 @@ class Store extends ChangeNotifier {
 
   List<Rec> get trash {
     const hidden = {RecType.identity, RecType.activity, RecType.settings, RecType.wellbeing};
-    final l = _recs.values.where((r) => r.deleted && !hidden.contains(r.type)).toList()
+    final l = _recs.values.where((r) => r.deleted && !hidden.contains(r.type) && !retiredProjectSeeds.contains(r.id)).toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return l;
   }
@@ -367,6 +373,7 @@ class Store extends ChangeNotifier {
     }
     await _db.rewritePayloads(recs, revs);
     _box = next;
+    await _db.setMeta('key_check', await sealKeyCheck(next.keyBytes));
     await load();
   }
 }

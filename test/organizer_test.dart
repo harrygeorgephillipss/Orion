@@ -19,15 +19,15 @@ void main() {
     test('keeps only valid parts of the answer', () {
       final s = parseSuggestion(
         'Sure! {"summary":"A rain poem.","tags":["#Rain","Poem Draft","rain"],"collection":"Poetry",'
-        '"project":"project-orion","tasks":[{"title":"Buy an MQ-2 sensor","due":"2026-12-20","priority":"high"},'
+        '"project":"project-garden","tasks":[{"title":"Buy a soil sensor","due":"2026-12-20","priority":"high"},'
         '{"title":"  "},{"title":"Call Arjun","due":"tomorrow","priority":"urgent"}],"related":["n2","nope"]} done',
-        projectIds: {'project-orion'},
+        projectIds: {'project-garden'},
         candidateIds: {'n2'},
       );
       expect(s.summary, 'A rain poem.');
       expect(s.tags, ['rain', 'poem-draft']);
       expect(s.collection, 'Poetry');
-      expect(s.project, 'project-orion');
+      expect(s.project, 'project-garden');
       expect(s.tasks.length, 2);
       expect(s.tasks[0].due, '2026-12-20');
       expect(s.tasks[0].priority, 'high');
@@ -37,7 +37,7 @@ void main() {
     });
 
     test('ignores unknown projects', () {
-      final s = parseSuggestion('{"project":"project-mars","tags":[]}', projectIds: {'project-orion'}, candidateIds: {});
+      final s = parseSuggestion('{"project":"project-mars","tags":[]}', projectIds: {'project-garden'}, candidateIds: {});
       expect(s.project, isNull);
     });
 
@@ -102,25 +102,22 @@ void main() {
   });
 
   test('candidates share words with the item', () {
-    final me = rec(RecType.note, {'title': 'Wiring the MQ-2 sensor', 'body': 'relay and buzzer'}, id: 'me');
+    final me = rec(RecType.note, {'title': 'Wiring the soil sensor', 'body': 'relay and pump'}, id: 'me');
     final all = [
       me,
-      rec(RecType.project, {'title': 'ORION sensor board', 'tags': ['relay']}, id: 'p'),
+      rec(RecType.project, {'title': 'Garden sensor board', 'tags': ['relay']}, id: 'p'),
       rec(RecType.note, {'title': 'Shopping list'}, id: 'n'),
       rec(RecType.vault, {'title': 'sensor secret'}, id: 'v'),
     ];
     expect(candidatesFor(me, all).map((r) => r.id), ['p']);
   });
 
-  test('seeds describe ORION without confusing it with Aura or FIREX', () {
-    final orion = seedProjects[kProjectOrion]!;
-    expect(orion['title'], 'ORION');
-    expect('${orion['notes']}', contains('Aura is the AI assistant inside ORION'));
-    expect((orion['milestones'] as List).length, 6);
-    expect((orion['inventory'] as List), contains('SIM800C GSM module'));
-    expect((orion['inventory'] as List).any((x) => '$x'.toLowerCase().contains('water')), isFalse);
-    expect(seedProjects[kProjectFirex]!['status'], 'archived');
-    expect(seedProjects[kProjectAuralis]!['status'], 'idea');
+  test('no example projects are seeded; private identity fields start empty', () {
+    expect(retiredProjectSeeds, ['project-orion', 'project-firex', 'project-auralis']);
+    final text = seedIdentity.values.join(' ').toLowerCase();
+    for (final word in ['orion', 'firex', 'auralis']) {
+      expect(text.contains(word), isFalse, reason: '$word is not in the starting identity');
+    }
     for (final k in ['birth', 'family', 'education', 'otherNames', 'background']) {
       expect(seedIdentity[k], '', reason: '$k starts empty');
     }

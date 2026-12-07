@@ -119,7 +119,7 @@ class _MetaFieldsState extends State<MetaFields> {
         TextField(
           controller: c.collection,
           onChanged: (_) => widget.onChanged(),
-          decoration: const InputDecoration(hintText: 'Collection (ORION docs, Poetry, School…)', prefixIcon: Icon(Icons.folder_outlined, size: 20)),
+          decoration: const InputDecoration(hintText: 'Collection (Poetry, School, Ideas…)', prefixIcon: Icon(Icons.folder_outlined, size: 20)),
         ),
       ],
       const SizedBox(height: 4),
@@ -472,6 +472,7 @@ class _DocViewerState extends State<DocViewer> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _title = TextEditingController(text: r.title);
     _notes = TextEditingController(text: '${r.data['notes'] ?? ''}');
@@ -517,8 +518,15 @@ class _DocViewerState extends State<DocViewer> {
     _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     _save(_collect());
     editorClosed(widget.id);
@@ -626,6 +634,7 @@ class _LinkEditorState extends State<LinkEditor> {
   @override
   void initState() {
     super.initState();
+    keepSaving(this, _saveNow);
     final r = svc.store.get(widget.id)!;
     _url = TextEditingController(text: '${r.data['url'] ?? ''}');
     _title = TextEditingController(text: r.title);
@@ -653,8 +662,15 @@ class _LinkEditorState extends State<LinkEditor> {
     _debounce = Timer(const Duration(milliseconds: 900), () => _save(_collect()));
   }
 
+  /// Saves at once (the app is leaving the screen or being closed).
+  Future<void> _saveNow() async {
+    _debounce?.cancel();
+    await _save(_collect());
+  }
+
   @override
   void dispose() {
+    stopSaving(this);
     _debounce?.cancel();
     final d = _collect();
     final id = widget.id;

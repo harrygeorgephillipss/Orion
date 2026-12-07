@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/record.dart';
@@ -79,6 +81,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
   final Set<int> _seen = {0};
   bool _wasBusy = false;
   late final AnimationController _fade = AnimationController(vsync: this, duration: kCalm, value: 1);
+  AppLifecycleListener? _life;
+  Timer? _beat;
 
   @override
   void initState() {
@@ -86,10 +90,41 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     shellTab.value = 0;
     shellTab.addListener(_onTab);
     svc.sync.addListener(_onSync);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      reconcileReminders();
+    _life = AppLifecycleListener(onStateChange: _onLife);
+    _foreground();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await reconcileReminders();
       svc.sync.schedule();
+      await finishInterruptedRecordings();
+      final n = await recoverLostCapture();
+      if (n > 0 && mounted) {
+        toast(context, n == 1 ? 'Saved the picture you took before EIDOS was closed.' : 'Saved the $n pictures you took before EIDOS was closed.');
+      }
     });
+  }
+
+  /// While EIDOS is on screen, a background task leaves records alone.
+  void _foreground() {
+    svc.markForeground();
+    _beat ??= Timer.periodic(const Duration(minutes: 1), (_) => svc.markForeground());
+  }
+
+  Future<void> _onLife(AppLifecycleState state) async {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _foreground();
+        await svc.reloadIfChangedElsewhere();
+        await reconcileReminders();
+      case AppLifecycleState.inactive:
+        await saveEverythingNow();
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        await saveEverythingNow();
+        _beat?.cancel();
+        _beat = null;
+        await svc.markForeground(open: false);
+    }
   }
 
   void _onSync() {
@@ -109,6 +144,8 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _life?.dispose();
+    _beat?.cancel();
     shellTab.removeListener(_onTab);
     svc.sync.removeListener(_onSync);
     _fade.dispose();
@@ -141,9 +178,10 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
       case 3:
         return SegmentTab(
           title: 'Plan',
-          labels: const ['Today', 'Tasks', 'Habits', 'Projects', 'Calendar'],
+          labels: const ['Today', 'Reminders', 'Tasks', 'Habits', 'Projects', 'Calendar'],
           builders: [
             (_) => const TodayBody(),
+            (_) => const RemindersBody(),
             (_) => const PlannerBody(),
             (_) => const HabitsBody(),
             (_) => const ProjectsBody(),

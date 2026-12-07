@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../core/backup.dart';
 import '../core/claude.dart';
+import '../core/datakey.dart';
 import '../core/cloud.dart';
 import '../core/record.dart';
 import '../core/store.dart';
@@ -21,7 +22,7 @@ import 'shell.dart';
 import 'vault.dart';
 import 'voice_chat.dart';
 
-const kAppVersion = '0.2.1';
+const kAppVersion = '0.2.2';
 
 // ============================================================ Ask Claude
 
@@ -1011,6 +1012,12 @@ class AboutPage extends StatelessWidget {
         _row(context, 'Platform', '${Platform.operatingSystem} ${Platform.operatingSystemVersion}'),
         _row(context, 'Device id', svc.store.deviceId),
         _row(context, 'Items', '${svc.store.total}'),
+        _row(context, 'Storage key', switch (svc.keySource) {
+          KeySource.secure => 'In secure storage',
+          KeySource.backupCopy => 'Restored from its backup copy',
+          KeySource.created => 'New on this phone',
+          KeySource.startedFresh => 'New (started fresh)',
+        }),
         for (final e in counts.entries.where((e) => e.value > 0)) _row(context, RecType.label(e.key), '${e.value}'),
         if (svc.store.unreadable > 0) _row(context, 'Unreadable items', '${svc.store.unreadable}'),
         const SizedBox(height: 20),

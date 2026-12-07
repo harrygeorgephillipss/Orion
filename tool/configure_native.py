@@ -6,8 +6,9 @@ so every native setting is reviewed in one place. It is idempotent: run it
 after `flutter create`, and again after `flutter build ios --config-only`
 (which generates the Podfile).
 
-Android: permissions, notification receivers, FlutterFragmentActivity (needed
-for biometrics), minSdk 24, core library desugaring.
+Android: permissions, notification receivers, MainActivity (a
+FlutterFragmentActivity, needed for biometrics, with the eidos/system channel
+for battery and auto-start settings), minSdk 24, core library desugaring.
 iOS: usage descriptions (microphone, camera, photos, Face ID), background
 fetch, iOS 14 deployment target, AppDelegate with background-task wiring.
 """
@@ -35,6 +36,93 @@ ANDROID_PERMISSIONS = [
     "RECEIVE_BOOT_COMPLETED",
     "VIBRATE",
     "WAKE_LOCK",
+    # Reminders ring at the exact minute. USE_EXACT_ALARM is granted on
+    # install on Android 13+; SCHEDULE_EXACT_ALARM covers Android 12.
+    "USE_EXACT_ALARM",
+    # One-tap "let EIDOS run in the background", so phones that stop apps
+    # (vivo, OPPO, Xiaomi) keep reminders.
+    "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+]
+
+# Permissions only needed on older Android versions: (name, maxSdkVersion).
+ANDROID_PERMISSIONS_UP_TO = [
+    ("SCHEDULE_EXACT_ALARM", 32),
+]
+
+MAIN_ACTIVITY = """package {package}
+
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+// FlutterFragmentActivity: needed by local_auth for biometrics.
+class MainActivity : FlutterFragmentActivity() {{
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "eidos/system").setMethodCallHandler {{ call, result ->
+            when (call.method) {{
+                "batteryUnrestricted" -> {{
+                    val pm = getSystemService(POWER_SERVICE) as PowerManager
+                    result.success(pm.isIgnoringBatteryOptimizations(packageName))
+                }}
+                "askBatteryUnrestricted" -> result.success(
+                    open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) || openAppSettings()
+                )
+                "openAppSettings" -> result.success(openAppSettings())
+                "openAutostart" -> {{
+                    val opened = AUTOSTART.any {{ (pkg, cls) -> open(Intent().setComponent(ComponentName(pkg, cls))) }}
+                    if (!opened) openAppSettings()
+                    result.success(opened)
+                }}
+                "manufacturer" -> result.success(Build.MANUFACTURER ?: "")
+                else -> result.notImplemented()
+            }}
+        }}
+    }}
+
+    private fun open(intent: Intent): Boolean = try {{
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+        true
+    }} catch (e: Exception) {{
+        false
+    }}
+
+    private fun openAppSettings(): Boolean =
+        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+
+    companion object {{
+        // Makers' auto-start / background lists. Each is tried in turn; most
+        // phones have one of them.
+        private val AUTOSTART = listOf(
+            "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",
+            "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.oneplus.security" to "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+        )
+    }}
+}}
+"""
+
+AUTOSTART_PACKAGES = [
+    "com.vivo.permissionmanager",
+    "com.iqoo.secure",
+    "com.coloros.safecenter",
+    "com.oppo.safe",
+    "com.miui.securitycenter",
+    "com.huawei.systemmanager",
+    "com.oneplus.security",
 ]
 
 NOTIFICATION_RECEIVERS = """        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
@@ -131,7 +219,7 @@ QUERIES = """    <queries>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
         </intent>
-    </queries>
+""" + "".join(f'        <package android:name="{p}" />\n' for p in AUTOSTART_PACKAGES) + """    </queries>
 """
 
 
@@ -160,6 +248,10 @@ def patch_android() -> None:
         f'    <uses-permission android:name="android.permission.{p}"/>\n'
         for p in ANDROID_PERMISSIONS
         if f'android.permission.{p}"' not in s
+    ) + "".join(
+        f'    <uses-permission android:name="android.permission.{p}" android:maxSdkVersion="{m}"/>\n'
+        for p, m in ANDROID_PERMISSIONS_UP_TO
+        if f'android.permission.{p}"' not in s
     )
     s = s[: m.end()] + perms + s[m.end():]
     s = re.sub(r'android:label="[^"]*"', f'android:label="{BUNDLE_NAME}"', s, count=1)
@@ -182,14 +274,13 @@ def patch_android() -> None:
         fail("MainActivity not found")
     for a in activities:
         t = a.read_text()
-        t = t.replace(
-            "io.flutter.embedding.android.FlutterActivity",
-            "io.flutter.embedding.android.FlutterFragmentActivity",
-        )
-        t = re.sub(r"\bFlutterActivity\(\)", "FlutterFragmentActivity()", t)
-        t = re.sub(r"extends FlutterActivity\b", "extends FlutterFragmentActivity", t)
-        a.write_text(t)
-        log(f"{a.relative_to(ROOT)}: FlutterFragmentActivity (biometrics)")
+        m = re.search(r"^package\s+([\w.]+)", t, re.M)
+        if not m:
+            fail(f"{a}: no package line")
+        if a.suffix == ".java":
+            fail("MainActivity.java: EIDOS expects the Kotlin template")
+        a.write_text(MAIN_ACTIVITY.format(package=m.group(1)))
+        log(f"{a.relative_to(ROOT)}: FlutterFragmentActivity + eidos/system channel")
 
     kts = ANDROID / "app/build.gradle.kts"
     groovy = ANDROID / "app/build.gradle"

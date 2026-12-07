@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'core/datakey.dart';
 import 'core/services.dart';
 
 Future<void> main() async {
@@ -9,6 +10,9 @@ Future<void> main() async {
   Object? error;
   try {
     services = await Services.boot();
+  } on KeyUnavailable catch (e) {
+    runApp(KeyRecoveryApp(items: e.items));
+    return;
   } catch (e, st) {
     error = e;
     debugPrint('EIDOS boot failed: $e\n$st');

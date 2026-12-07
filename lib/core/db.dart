@@ -49,6 +49,15 @@ class Db {
 
   Future<List<Map<String, Object?>>> records() => _db.query('records');
 
+  Future<int> recordCount() async =>
+      Sqflite.firstIntValue(await _db.rawQuery('SELECT COUNT(*) FROM records')) ?? 0;
+
+  /// Payloads of the most recently changed records, to check a key against.
+  Future<List<List<int>>> samplePayloads({int limit = 40}) async => [
+        for (final r in await _db.query('records', columns: ['payload'], orderBy: 'updated_at DESC', limit: limit))
+          r['payload'] as List<int>,
+      ];
+
   Future<void> putRecord(Map<String, Object?> row) async {
     await _db.insert('records', row, conflictAlgorithm: ConflictAlgorithm.replace);
   }

@@ -104,4 +104,15 @@ Sync is end-to-end encrypted, so the server cannot organize anything: organizing
 
 ## Seeds
 
-`lib/core/seeds.dart` creates ORION, FIREX, Auralis and the non-sensitive identity fields from the brief with `Store.seed`: version 1, an old timestamp and nothing to push. Any real edit from another device replaces a seed during sync without making a conflict copy.
+`lib/core/seeds.dart` creates the non-sensitive identity fields with `Store.seed`: version 1, an old timestamp and nothing to push. Any real edit from another device replaces a seed during sync without making a conflict copy. Earlier versions also started with three example projects; at Harry's request they are no longer created, and copies already on a phone are removed at start (a synced copy leaves a tombstone, hidden from Trash).
+
+### Keeping what is saved
+
+* **The data key is never replaced while items exist.** It lives in secure storage, with a second copy in Android's private `no_backup` folder (left out of cloud backups and device transfers). The database holds a key check sealed with the key. At start (`lib/core/datakey.dart`) a key is used only if it opens the key check, or, for older installs, one of the newest records; a missing copy is repaired from the other. A new key is made only when nothing is saved yet, and only by the app. If saved items exist and no key fits, the app shows a recovery screen and changes nothing.
+* **Background tasks are careful.** They never make or repair a key, never change starting data, and leave records alone while the app was in the foreground in the last three minutes (a heartbeat in the database). When they do change records, the app reloads on its return. They never close the database: in the app's process it is the same connection.
+* **Editors save when the app is left.** Each open editor registers a save; leaving the app (home, app switcher, screen off) saves them all at once, on top of saving while typing.
+* **Captures survive Android closing EIDOS.** If the phone stops EIDOS while the camera is open, the photo or video it returns is saved at the next start (`retrieveLostData`). Voice notes are saved from their first second (ADTS AAC on Android, so a recording cut short still plays), and end when the app is left, since Android gives a background app only silence.
+
+### Reminders
+
+Reminders are tasks with `remind` on (Plan › Reminders, or the task sheet). The phone holds them as exact alarms (`USE_EXACT_ALARM` on Android 13+, `SCHEDULE_EXACT_ALARM` on 12); repeating ones are repeated by the system. They are matched to the stored tasks when the app starts or returns, after sync, and in the background task, so reminders the phone dropped come back. Android restores them after a restart or update. A force-stopped app gets no alarms until it is opened again, which is why Plan › Reminders offers Android's background permission and the maker's auto-start screen (vivo, iQOO, OPPO, realme, Xiaomi, Huawei, OnePlus) through the `eidos/system` channel in MainActivity.

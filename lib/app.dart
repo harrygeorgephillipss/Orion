@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/datakey.dart';
 import 'core/services.dart';
 import 'ui/common.dart';
 import 'ui/shell.dart';
@@ -102,6 +103,103 @@ class BootFailure extends StatelessWidget {
             ]),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Shown when the phone has saved items but EIDOS cannot find the key that
+/// opens them. Nothing is changed until the person decides.
+class KeyRecoveryApp extends StatefulWidget {
+  const KeyRecoveryApp({super.key, required this.items});
+  final int items;
+
+  @override
+  State<KeyRecoveryApp> createState() => _KeyRecoveryAppState();
+}
+
+class _KeyRecoveryAppState extends State<KeyRecoveryApp> {
+  bool _busy = false;
+  String? _note;
+
+  Future<void> _start({bool fresh = false}) async {
+    setState(() {
+      _busy = true;
+      _note = null;
+    });
+    try {
+      final s = await Services.boot(startFresh: fresh);
+      runApp(EidosApp(services: s));
+    } on KeyUnavailable {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _note = 'Still not found. Restart the phone and try again, or start fresh.';
+        });
+      }
+    } catch (e) {
+      runApp(BootFailure(error: '$e'));
+    }
+  }
+
+  Future<void> _confirmFresh(BuildContext c) async {
+    final ok = await showDialog<bool>(
+      context: c,
+      builder: (d) => AlertDialog(
+        title: const Text('Start fresh?'),
+        content: Text(
+          'New items will use a new key. The ${widget.items} locked items stay stored on this phone, unopened, '
+          'in case their key comes back (for example by setting up EIDOS Cloud again with your passphrase).',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Start fresh')),
+        ],
+      ),
+    );
+    if (ok == true) await _start(fresh: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: EidosTheme.dark(),
+      home: Builder(
+        builder: (c) {
+          final cs = Theme.of(c).colorScheme;
+          return Scaffold(
+            body: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const EidosMark(size: 40),
+                  const SizedBox(height: 24),
+                  const Text('Your items are here, but locked', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 12),
+                  Text(
+                    'EIDOS found ${widget.items} items on this phone but not the key that opens them. '
+                    'Nothing has been changed or deleted.',
+                    style: TextStyle(color: cs.onSurfaceVariant, height: 1.5),
+                  ),
+                  if (_note != null) ...[
+                    const SizedBox(height: 12),
+                    Text(_note!, style: TextStyle(color: cs.onSurface)),
+                  ],
+                  const Spacer(),
+                  Row(children: [
+                    TextButton(
+                      onPressed: _busy ? null : () => _confirmFresh(c),
+                      child: Text('Start fresh', style: TextStyle(color: cs.onSurfaceVariant)),
+                    ),
+                    const Spacer(),
+                    FilledButton(onPressed: _busy ? null : () => _start(), child: const Text('Try again')),
+                  ]),
+                ]),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
