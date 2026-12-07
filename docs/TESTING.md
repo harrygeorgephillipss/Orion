@@ -16,7 +16,7 @@ Status words: **Pass** (tested and passing), **Fail**, **Not run** (not tested y
 
 ## Status
 
-Filled in from CI run [47790546752](https://github.com/harrygeorgephillipss/Orion/actions/runs/47790546752) (build 17) on commit 599aa90 (7 December 2026), app 0.3.0: 81 shared tests and the analyzer (no issues), and 13 integration tests on the Android emulator, all passed. The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it, taking screenshots through the intro. The iOS job of that run got no macOS runner from GitHub; the iOS column comes from run [47787069149](https://github.com/harrygeorgephillipss/Orion/actions/runs/47787069149) on commit 025b41f, which has the same code except the 4-pixel margins on the intro pictures, where all 13 integration tests passed on the iPhone simulator. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
+Filled in from CI run [47790546752](https://github.com/harrygeorgephillipss/Orion/actions/runs/47790546752) (build 17) on commit 599aa90 (7 December 2026), app 0.3.0: 81 shared tests and the analyzer (no issues), and 13 integration tests on each of the Android emulator and the iOS simulator, all passed (the iOS job was re-run twice: first GitHub had no macOS runner, then the test tool lost its connection to the simulator before any test ran). The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it, taking screenshots through the intro. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
 
 | Requirement | Shared | Android CI | iOS CI | Android device | iPhone device |
 |---|---|---|---|---|---|
@@ -63,7 +63,7 @@ Filled in from CI run [47790546752](https://github.com/harrygeorgephillipss/Orio
 
 † iOS keeps the key only in the Keychain (no second copy); the test checks that a missing key stops the app instead of replacing it.
 
-§ Lit pixels counted on the intro's own canvas, rendered by the device's graphics engine: Android emulator 0, 404 and 3,890 (320 × 640 screen); iPhone simulator 0, 1,106 and 5,803 (393 × 852). A GPU mask drew correctly on the iPhone but not on the Android emulator, so the strokes are drawn on the CPU instead.
+§ Lit pixels counted on the intro's own canvas, rendered by the device's graphics engine: Android emulator 0, 404 and 3,890 (320 × 640 screen); iPhone simulator 0, 605 and 5,806 (393 × 852). A GPU mask drew correctly on the iPhone but not on the Android emulator, so the strokes are drawn on the CPU instead.
 
 ‡ The simulator cannot grant notification permission inside a test, so only storage and scheduling logic ran there; the Android emulator checked that the phone holds each reminder, gets it back after it is dropped, and releases it when done.
 
