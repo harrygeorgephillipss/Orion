@@ -16,7 +16,7 @@ Status words: **Pass** (tested and passing), **Fail**, **Not run** (not tested y
 
 ## Status
 
-Filled in from CI run [47705061886](https://github.com/harrygeorgephillipss/Orion/actions/runs/47705061886) on commit 771e1da (7 December 2026): 72 shared tests, and 10 integration tests on each of the Android emulator and the iOS simulator, all passed. The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
+Filled in from CI run [47744738972](https://github.com/harrygeorgephillipss/Orion/actions/runs/47744738972) on commit 5edb2f2 (7 December 2026): 85 shared tests, and 15 integration tests on each of the Android emulator and the iOS simulator, all passed. The same run re-signed the APK with `tool/apk_sign.py`, Google's `apksigner` accepted it, and the emulator installed it, updated it and opened it. Real-device columns stay **Not run** until Harry tries the checklist on his phone.
 
 | Requirement | Shared | Android CI | iOS CI | Android device | iPhone device |
 |---|---|---|---|---|---|
@@ -40,12 +40,12 @@ Filled in from CI run [47705061886](https://github.com/harrygeorgephillipss/Orio
 | Music: import and playback (SOUND) | n/a | Not run | Not run | Not run | Not run |
 | Music: streaming services | n/a | Not built | Not built | Not built | Not built |
 | Claude (cloud function and direct key) | n/a | Not run | Not run | Not run | Not run |
-| Earlier example projects removed; identity kept | Pass | Not run | Not run | Not run | Not run |
-| Saved items, photos, videos and voice notes survive closing and reopening | n/a | Not run | Not run | Not run | Not run |
-| Data key: never replaced while items exist; restored from its copy; recovery screen | Not run | Not run | Not run | Not run | Not run |
-| Background task leaves records alone while the app is open | n/a | Not run | Not run | Not run | Not run |
-| Reminders: stored, held by the phone, put back, stopped when done | Not run | Not run | Not run | Not run | Not run |
-| Voice note cut short by closing is kept | n/a | Not run | Not run | Not run | Not run |
+| Earlier example projects removed; identity kept | Pass | Pass | Pass | Not run | Not run |
+| Saved items, photos, videos and voice notes survive closing and reopening | n/a | Pass | Pass | Not run | Not run |
+| Data key: never replaced while items exist; restored from its copy; recovery screen | Pass | Pass | Pass† | Not run | Not run |
+| Background task leaves records alone while the app is open | n/a | Pass | Pass | Not run | Not run |
+| Reminders: stored, held by the phone, put back, stopped when done | Pass | Pass | Stored only‡ | Not run | Not run |
+| Voice note cut short by closing is kept | n/a | Pass | Pass | Not run | Not run |
 | Claude organizer: validate, apply, undo, no duplicate tasks | Pass | Pass | Pass | Not run | Not run |
 | Claude organizer with a real Claude response | n/a | Not run | Not run | Not run | Not run |
 | Minimal controls (dot tabs, dot choices, round check, no ripples) | Pass | Not run | Not run | Not run | Not run |
@@ -57,6 +57,10 @@ Filled in from CI run [47705061886](https://github.com/harrygeorgephillipss/Orio
 | Release-signed APK: apksigner, install, update, open | n/a | Pass | n/a | Not run | n/a |
 | Pictures in notes and profile photo | n/a | Not run | Not run | Not run | Not run |
 | Offline use | n/a | Pass* | Pass* | Not run | Not run |
+
+† iOS keeps the key only in the Keychain (no second copy); the test checks that a missing key stops the app instead of replacing it.
+
+‡ The simulator cannot grant notification permission inside a test, so only storage and scheduling logic ran there; the Android emulator checked that the phone holds each reminder, gets it back after it is dropped, and releases it when done.
 
 \* *Speaks only*: the phone's own voice reads text without hanging. Live speech recognition needs a real microphone, so it is in the device checklist.
 
