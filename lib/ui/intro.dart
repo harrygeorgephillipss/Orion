@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -43,7 +44,9 @@ final GlobalKey headerWordKey = GlobalKey(debugLabel: 'header word');
 /// The intro's canvas (tests capture it).
 final GlobalKey introCanvasKey = GlobalKey(debugLabel: 'intro canvas');
 
-/// The header sizes: the same images as the intro, so they land exactly.
+/// The header sizes: the intro's own pictures, made at the header's size for
+/// each screen density (assets/header), so they land exactly and are never
+/// shrunk a long way at draw time.
 const Size kHeaderMarkSize = Size(30 * 512 / 559, 30);
 const Size kHeaderWordSize = Size(12 * 532 / 97, 12);
 
@@ -277,6 +280,33 @@ class _IntroImages {
   }
 }
 
+/// The intro's pictures and its stroke order, ready to play.
+class _Prepared {
+  _Prepared(this.images, this.strokes);
+  final _IntroImages images;
+  final StrokeReveal? strokes;
+}
+
+Future<_Prepared> _prepare() async {
+  final images = await _IntroImages.load();
+  StrokeReveal? strokes;
+  try {
+    strokes = await StrokeReveal.fromImages(images.mark, images.reveal).timeout(const Duration(seconds: 3));
+  } catch (e) {
+    debugPrint('EIDOS intro: strokes appear at once ($e)');
+  }
+  return _Prepared(images, strokes);
+}
+
+Future<_Prepared>? _preloaded;
+
+/// Starts loading the intro's pictures early (from main, while the data
+/// opens). The intro takes them over; if it is switched off they are
+/// released.
+void preloadIntro() {
+  _preloaded ??= _prepare();
+}
+
 Rect _src(ui.Image i) => Rect.fromLTWH(0, 0, i.width.toDouble(), i.height.toDouble());
 
 Paint _alpha(double a, {FilterQuality q = FilterQuality.medium}) => Paint()
@@ -330,36 +360,47 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
   ui.Image? _revImg;
   bool _revBusy = false;
   bool _revDirty = false;
+  double _revAt = -1;
+  Timer? _watchdog;
 
   @override
   void initState() {
     super.initState();
+    // Pictures loaded early are taken over here, once.
+    final early = _preloaded;
+    _preloaded = null;
     if (!widget.enabled) {
       _gone = true;
       introPhase.value = IntroPhase.done;
       introClock.value = kIntroIdle;
+      early?.then((p) => p.images.dispose(), onError: (Object _) {});
       return;
     }
     introPhase.value = IntroPhase.playing;
     introClock.value = -1;
     introTime.value = 0;
-    _IntroImages.load().then((img) async {
-      StrokeReveal? rev;
-      try {
-        rev = await StrokeReveal.fromImages(img.mark, img.reveal);
-      } catch (e) {
-        debugPrint('EIDOS intro: strokes appear at once ($e)');
+    // However the phone behaves, the app is never kept waiting behind a
+    // black screen: if the intro cannot start, it is skipped.
+    _watchdog = Timer(const Duration(seconds: 6), () {
+      if (_ticker == null && !_gone) {
+        debugPrint('EIDOS intro skipped: its pictures took too long');
+        _finish();
       }
+    });
+    (early ?? _prepare()).then((p) {
+      _watchdog?.cancel();
+      final img = p.images;
       if (!mounted || _gone) {
         img.dispose();
         return;
       }
-      _rev = rev;
+      _rev = p.strokes;
       setState(() => _img = img);
       _reduced = widget.reduceMotion ?? _platformReduce;
       _start = _reduced ? IntroTimeline.handoff - 0.7 : 0;
       _ticker = createTicker(_tick)..start();
     }, onError: (Object e) {
+      _watchdog?.cancel();
       debugPrint('EIDOS intro skipped: $e');
       _finish();
     });
@@ -412,7 +453,9 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
     }
     final f = _t * 30;
     if (f > 3 && rev.advance(f)) _revDirty = true;
-    if (!_revDirty || _revBusy) return;
+    // At most one upload per frame of the reference (1/30 s).
+    if (!_revDirty || _revBusy || _t - _revAt < 1 / 30) return;
+    _revAt = _t;
     _revDirty = false;
     _revBusy = true;
     ui.decodeImageFromPixels(Uint8List.fromList(rev.pixels), rev.width, rev.height, ui.PixelFormat.rgba8888, (pic) {
@@ -478,6 +521,7 @@ class _IntroHostState extends State<IntroHost> with SingleTickerProviderStateMix
 
   @override
   void dispose() {
+    _watchdog?.cancel();
     _ticker?.dispose();
     _frame.dispose();
     _img?.dispose();
@@ -755,7 +799,7 @@ class HeaderBrand extends StatelessWidget {
         child: ExcludeSemantics(
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Image.asset(
-              'assets/intro/mark.png',
+              'assets/header/mark.png',
               key: headerMarkKey,
               width: kHeaderMarkSize.width,
               height: kHeaderMarkSize.height,
@@ -765,7 +809,7 @@ class HeaderBrand extends StatelessWidget {
             ),
             const SizedBox(width: 11),
             Image.asset(
-              'assets/intro/word.png',
+              'assets/header/word.png',
               key: headerWordKey,
               width: kHeaderWordSize.width,
               height: kHeaderWordSize.height,

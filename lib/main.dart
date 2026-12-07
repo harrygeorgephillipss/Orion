@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import 'app.dart';
 import 'core/datakey.dart';
 import 'core/services.dart';
+import 'ui/intro.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The intro's pictures load while the data opens, so the intro starts on
+  // the first frame.
+  preloadIntro();
   Services? services;
   Object? error;
   try {

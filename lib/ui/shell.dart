@@ -101,6 +101,10 @@ class _ShellState extends State<Shell> {
     _life = AppLifecycleListener(onStateChange: _onLife);
     _foreground();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Start-up housekeeping waits for the intro, so the drawing stays
+      // smooth on any phone.
+      await _introDone();
+      if (!mounted) return;
       await reconcileReminders();
       svc.sync.schedule();
       await finishInterruptedRecordings();
@@ -109,6 +113,19 @@ class _ShellState extends State<Shell> {
         toast(context, n == 1 ? 'Saved the picture you took before EIDOS was closed.' : 'Saved the $n pictures you took before EIDOS was closed.');
       }
     });
+  }
+
+  static Future<void> _introDone() {
+    if (introPhase.value == IntroPhase.done) return Future<void>.value();
+    final done = Completer<void>();
+    void check() {
+      if (introPhase.value != IntroPhase.done) return;
+      introPhase.removeListener(check);
+      if (!done.isCompleted) done.complete();
+    }
+
+    introPhase.addListener(check);
+    return done.future;
   }
 
   /// While EIDOS is on screen, a background task leaves records alone.

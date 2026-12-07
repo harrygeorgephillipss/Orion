@@ -236,3 +236,9 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
       - name: Integration tests on the iPhone simulator
         run: flutter test integration_test --reporter expanded -d "$SIM_UDID"
+      - name: Why the app stopped (only when the tests failed)
+        if: failure()
+        run: |
+          ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -15 || true
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/Runner* 2>/dev/null | head -2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          xcrun simctl spawn "$SIM_UDID" log show --last 5m --style compact --predicate 'process == "Runner"' 2>/dev/null | grep -v -i "nw_\|boringssl\|networkd" | tail -120 || true
