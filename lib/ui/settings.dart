@@ -20,9 +20,8 @@ import 'minimal.dart';
 import 'plan.dart';
 import 'shell.dart';
 import 'vault.dart';
-import 'voice_chat.dart';
 
-const kAppVersion = '0.2.2';
+const kAppVersion = '0.3.0';
 
 // ============================================================ Ask Claude
 
@@ -203,11 +202,6 @@ class _AskPageState extends State<AskPage> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Claude'), actions: [
-        IconButton(
-          tooltip: 'Talk instead',
-          icon: const Icon(Icons.mic_none_rounded),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const VoiceChatPage())),
-        ),
         IconButton(tooltip: 'Conversations', icon: Icon(isCupertino(context) ? CupertinoIcons.chat_bubble_2 : Icons.forum_outlined), onPressed: _pickConversation),
       ]),
       body: SafeArea(
@@ -1128,6 +1122,15 @@ class YouBody extends StatelessWidget {
               onChanged: (v) {
                 if (v != null) svc.prefs.set('theme', v);
               },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: DotToggle(
+              key: const Key('intro-toggle'),
+              label: 'Play the intro when EIDOS opens',
+              value: svc.prefs.get('intro', '1') == '1',
+              onChanged: (v) => svc.prefs.set('intro', v ? '1' : '0'),
             ),
           ),
           const SizedBox(height: 12),

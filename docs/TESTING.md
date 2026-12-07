@@ -52,8 +52,6 @@ Filled in from CI run [47744738972](https://github.com/harrygeorgephillipss/Orio
 | Voice pause/resume and spoken notes | n/a | Not run | Not run | Not run | Not run |
 | Files import, preview and save a copy | n/a | Not run | Not run | Not run | Not run |
 | Opening links (Vault) | n/a | Not run | Not run | Not run | Not run |
-| Talk with Claude: turn-taking (one message per phrase, hands-free, interrupt, errors, background) | Pass | Pass | Pass | Not run | Not run |
-| Talk with Claude: the phone's real speech recognition and voices | n/a | Speaks only* | Speaks only* | Not run | Not run |
 | Release-signed APK: apksigner, install, update, open | n/a | Pass | n/a | Not run | n/a |
 | Pictures in notes and profile photo | n/a | Not run | Not run | Not run | Not run |
 | Offline use | n/a | Pass* | Pass* | Not run | Not run |
@@ -61,8 +59,6 @@ Filled in from CI run [47744738972](https://github.com/harrygeorgephillipss/Orio
 † iOS keeps the key only in the Keychain (no second copy); the test checks that a missing key stops the app instead of replacing it.
 
 ‡ The simulator cannot grant notification permission inside a test, so only storage and scheduling logic ran there; the Android emulator checked that the phone holds each reminder, gets it back after it is dropped, and releases it when done.
-
-\* *Speaks only*: the phone's own voice reads text without hanging. Live speech recognition needs a real microphone, so it is in the device checklist.
 
 \* All data is local-first, so offline use is the default path. The integration tests run with no cloud configured, so every passing test ran offline. Sync after reconnecting is in the device checklist.
 

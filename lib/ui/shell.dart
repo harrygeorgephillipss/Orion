@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/record.dart';
 import 'common.dart';
 import 'home.dart';
 import 'intelligence.dart';
+import 'intro.dart';
 import 'library.dart';
 import 'minimal.dart';
 import 'plan.dart';
@@ -67,8 +71,12 @@ List<Widget> shellActions(BuildContext c) => [
       ),
     ];
 
-/// One product on both platforms: the same quiet bar with a dot under the
-/// current tab on Android and iPhone, a side rail on tablets and wide windows.
+/// The app's frame on both platforms: one quiet header (the mark and name,
+/// sync status, Search, Intelligence and You), the five tabs side by side
+/// and a tab bar whose dot slides with the page. Swipe sideways anywhere to
+/// move between tabs: the page follows your finger, settles softly on the
+/// next tab, and the two crossfade as they pass. Tablets and wide windows
+/// get a side rail.
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -76,11 +84,10 @@ class Shell extends StatefulWidget {
   State<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
-  int _i = 0;
-  final Set<int> _seen = {0};
+class _ShellState extends State<Shell> {
+  final PageController _pages = PageController();
+  final ValueNotifier<double> _pos = ValueNotifier<double>(0);
   bool _wasBusy = false;
-  late final AnimationController _fade = AnimationController(vsync: this, duration: kCalm, value: 1);
   AppLifecycleListener? _life;
   Timer? _beat;
 
@@ -89,6 +96,7 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     super.initState();
     shellTab.value = 0;
     shellTab.addListener(_onTab);
+    _pages.addListener(_onScroll);
     svc.sync.addListener(_onSync);
     _life = AppLifecycleListener(onStateChange: _onLife);
     _foreground();
@@ -132,14 +140,28 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _wasBusy = svc.sync.busy;
   }
 
+  void _onScroll() {
+    if (_pages.hasClients && _pages.position.haveDimensions) _pos.value = _pages.page ?? _pos.value;
+  }
+
+  /// A tab chosen in code (the tab bar, Home's shortcuts): glide there.
+  /// Swipes set the tab as they pass the halfway point, and need nothing.
   void _onTab() {
     final i = shellTab.value;
-    if (i == _i || !mounted) return;
-    setState(() {
-      _i = i;
-      _seen.add(i);
-    });
-    _fade.forward(from: 0);
+    if (!_pages.hasClients || !_pages.position.haveDimensions) return;
+    final at = _pages.page ?? 0;
+    if (at.round() == i) {
+      if ((at - i).abs() > 0.001 && !_pages.position.isScrollingNotifier.value) {
+        _pages.animateToPage(i, duration: kCalm, curve: kEase);
+      }
+      return;
+    }
+    final far = (at - i).abs();
+    _pages.animateToPage(
+      i,
+      duration: Duration(milliseconds: (360 + 80 * math.min(3.0, far - 1)).round()),
+      curve: Curves.easeInOutCubic,
+    );
   }
 
   @override
@@ -147,8 +169,10 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
     _life?.dispose();
     _beat?.cancel();
     shellTab.removeListener(_onTab);
+    _pages.removeListener(_onScroll);
     svc.sync.removeListener(_onSync);
-    _fade.dispose();
+    _pages.dispose();
+    _pos.dispose();
     super.dispose();
   }
 
@@ -189,42 +213,156 @@ class _ShellState extends State<Shell> with SingleTickerProviderStateMixin {
           ],
         );
       default:
-        return Scaffold(
-          appBar: AppBar(titleSpacing: 20, title: const Text('SOUND'), actions: shellActions(context)),
-          body: const SoundBody(),
-        );
+        return const EdgeFade(child: SoundBody());
     }
   }
 
+  Widget _swiper(BuildContext context) => PageView(
+        controller: _pages,
+        // Soft settle: a little slower and smoother than the default.
+        physics: _SoftPages(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
+        // Builds the neighbouring tabs ahead, so the first swipe is smooth.
+        allowImplicitScrolling: true,
+        onPageChanged: (i) => shellTab.value = i,
+        children: [
+          for (var i = 0; i < shellItems.length; i++)
+            _Crossfade(
+              index: i,
+              position: _pos,
+              child: _KeepAlive(child: Semantics(container: true, label: shellItems[i].label, explicitChildNodes: true, child: _page(i))),
+            ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
-    final stack = FadeTransition(
-      opacity: CurvedAnimation(parent: _fade, curve: kEase),
-      child: IndexedStack(
-        index: _i,
-        children: [for (var k = 0; k < shellItems.length; k++) _seen.contains(k) ? _page(k) : const SizedBox.shrink()],
+    final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
+    final bg = theme.scaffoldBackgroundColor;
+    final wide = MediaQuery.sizeOf(context).width >= 840;
+    final body = Column(children: [
+      const _Header(),
+      Expanded(child: _swiper(context)),
+    ]);
+    final Widget scaffold = wide
+        ? Scaffold(
+            body: SafeArea(
+              child: Row(children: [
+                ValueListenableBuilder<double>(
+                  valueListenable: _pos,
+                  builder: (c, p, _) => MinimalRail(items: shellItems, index: p.round(), onTap: (i) => goTo(i)),
+                ),
+                Expanded(child: body),
+              ]),
+            ),
+          )
+        : Scaffold(
+            body: SafeArea(bottom: false, child: body),
+            bottomNavigationBar: IntroReveal.nav(child: MinimalNavBar(items: shellItems, position: _pos, onTap: (i) => goTo(i))),
+          );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: bg,
+        systemNavigationBarDividerColor: bg,
       ),
-    );
-    final wide = MediaQuery.of(context).size.width >= 840;
-    if (wide) {
-      return Scaffold(
-        body: SafeArea(
-          child: Row(children: [
-            MinimalRail(items: shellItems, index: _i, onTap: (i) => goTo(i), leading: const EidosMark(size: 28)),
-            Expanded(child: stack),
-          ]),
+      // Back from another tab returns to Home before it leaves the app.
+      child: ValueListenableBuilder<int>(
+        valueListenable: shellTab,
+        child: scaffold,
+        builder: (c, tab, child) => PopScope(
+          canPop: tab == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) goTo(0);
+          },
+          child: child!,
         ),
-      );
-    }
-    return Scaffold(
-      body: stack,
-      bottomNavigationBar: MinimalNavBar(items: shellItems, index: _i, onTap: (i) => goTo(i)),
+      ),
     );
   }
 }
 
-/// A tab with text segments. Segments are built on first visit; those in
-/// [dropWhenHidden] (Private) are rebuilt, and re-verified, each time.
+/// The header shared by every tab. The mark and name are where the intro
+/// lands; the actions arrive just after.
+class _Header extends StatelessWidget {
+  const _Header();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 58,
+      child: Row(children: [
+        const SizedBox(width: 18),
+        const HeaderBrand(),
+        // Takes what is left, so small phones never overflow: the status
+        // text shortens, then only its dot remains.
+        Expanded(
+          child: IntroReveal.header(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SyncChip(onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SyncPage()))),
+            ),
+          ),
+        ),
+        IntroReveal.header(child: Row(mainAxisSize: MainAxisSize.min, children: shellActions(context))),
+      ]),
+    );
+  }
+}
+
+/// Neighbouring tabs crossfade and settle back slightly as they slide.
+class _Crossfade extends StatelessWidget {
+  const _Crossfade({required this.index, required this.position, required this.child});
+  final int index;
+  final ValueListenable<double> position;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<double>(
+        valueListenable: position,
+        child: child,
+        builder: (c, p, child) {
+          final d = math.min(1.0, (p - index).abs());
+          return Opacity(opacity: 1 - d, child: Transform.scale(scale: 1 - 0.06 * d, child: child));
+        },
+      );
+}
+
+/// Keeps a tab alive once visited, so its scroll position and state stay.
+class _KeepAlive extends StatefulWidget {
+  const _KeepAlive({required this.child});
+  final Widget child;
+
+  @override
+  State<_KeepAlive> createState() => _KeepAliveState();
+}
+
+class _KeepAliveState extends State<_KeepAlive> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+/// Page physics with a softer spring: the page eases onto the next tab
+/// instead of snapping.
+class _SoftPages extends ScrollPhysics {
+  const _SoftPages({super.parent});
+
+  @override
+  _SoftPages applyTo(ScrollPhysics? ancestor) => _SoftPages(parent: buildParent(ancestor));
+
+  @override
+  SpringDescription get spring => const SpringDescription(mass: 0.6, stiffness: 120, damping: 20);
+}
+
+/// A tab with text segments under the header. Segments are built on first
+/// visit; those in [dropWhenHidden] (Private) are rebuilt, and re-verified,
+/// each time.
 class SegmentTab extends StatefulWidget {
   const SegmentTab({super.key, required this.title, required this.labels, required this.builders, this.dropWhenHidden = const {}});
   final String title;
@@ -269,31 +407,30 @@ class _SegmentTabState extends State<SegmentTab> with SingleTickerProviderStateM
   @override
   Widget build(BuildContext context) {
     final a = CurvedAnimation(parent: _fade, curve: kEase);
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 20,
-        title: Text(widget.title),
-        actions: shellActions(context),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(46),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: DotTabs(labels: widget.labels, selected: _s, onChanged: (v) => _sel.value = v, keyPrefix: 'seg-${widget.title}'),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 2, bottom: 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: DotTabs(labels: widget.labels, selected: _s, onChanged: (v) => _sel.value = v, keyPrefix: 'seg-${widget.title}'),
+        ),
+      ),
+      Expanded(
+        child: FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+            position: Tween<Offset>(begin: const Offset(0, 0.012), end: Offset.zero).animate(a),
+            child: IndexedStack(
+              index: _s,
+              sizing: StackFit.expand,
+              children: [
+                for (var i = 0; i < widget.builders.length; i++)
+                  _seen.contains(i) ? EdgeFade(child: widget.builders[i](context)) : const SizedBox.shrink(),
+              ],
+            ),
           ),
         ),
       ),
-      body: FadeTransition(
-        opacity: a,
-        child: SlideTransition(
-          position: Tween<Offset>(begin: const Offset(0, 0.012), end: Offset.zero).animate(a),
-          child: IndexedStack(
-            index: _s,
-            children: [
-              for (var i = 0; i < widget.builders.length; i++) _seen.contains(i) ? widget.builders[i](context) : const SizedBox.shrink(),
-            ],
-          ),
-        ),
-      ),
-    );
+    ]);
   }
 }

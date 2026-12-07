@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'theme.dart';
@@ -117,7 +120,11 @@ class DotTabs extends StatelessWidget {
               onTap: () {
                 onChanged(i);
                 // Bring the chosen tab fully into view when the row scrolls.
-                Scrollable.ensureVisible(itemContext, alignment: 0.5, duration: kCalm, curve: kEase);
+                // Only the row itself moves: the tabs' own sideways pager
+                // must stay on its page.
+                final row = Scrollable.maybeOf(itemContext, axis: Axis.horizontal)?.position;
+                final box = itemContext.findRenderObject();
+                if (row != null && box != null) row.ensureVisible(box, alignment: 0.5, duration: kCalm, curve: kEase);
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -402,31 +409,122 @@ class NavItem {
   final IconData activeIcon;
 }
 
-/// Bottom navigation: icon, label and a dot under the current tab.
-/// The same on Android and iPhone, inside each device's safe area.
+/// Bottom navigation: icons only, grey at rest; the current one lights up
+/// and a single dot under it slides with the page as you swipe, so the bar
+/// follows your finger frame by frame. The same on Android and iPhone,
+/// inside each device's safe area.
 class MinimalNavBar extends StatelessWidget {
-  const MinimalNavBar({super.key, required this.items, required this.index, required this.onTap});
+  const MinimalNavBar({super.key, required this.items, required this.position, required this.onTap});
   final List<NavItem> items;
-  final int index;
+
+  /// The page, fractional while a swipe is under way.
+  final ValueListenable<double> position;
   final ValueChanged<int> onTap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Theme.of(context).scaffoldBackgroundColor,
-        border: Border(top: BorderSide(color: cs.outline.withValues(alpha: 0.35), width: 0.5)),
-      ),
+    final rest = cs.onSurfaceVariant.withValues(alpha: 0.75);
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 64,
-          child: Row(children: [
-            for (var i = 0; i < items.length; i++)
-              Expanded(child: _NavButton(key: Key('tab-${items[i].label}'), item: items[i], on: i == index, onTap: () => onTap(i))),
-          ]),
+          height: 60,
+          child: LayoutBuilder(
+            builder: (c, box) {
+              final cell = box.maxWidth / items.length;
+              return ValueListenableBuilder<double>(
+                valueListenable: position,
+                builder: (c, p, _) => Stack(children: [
+                  Row(children: [
+                    for (var i = 0; i < items.length; i++)
+                      Expanded(
+                        child: Pressable(
+                          key: Key('tab-${items[i].label}'),
+                          label: items[i].label,
+                          selected: p.round() == i,
+                          scale: 0.9,
+                          onTap: () => onTap(i),
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Center(
+                              child: Icon(items[i].icon, size: 24, color: Color.lerp(rest, cs.primary, 1 - math.min(1.0, (p - i).abs()))),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ]),
+                  Positioned(
+                    left: cell * (p + 0.5) - 2.5,
+                    bottom: 9,
+                    child: IgnorePointer(
+                      child: Container(width: 5, height: 5, decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle)),
+                    ),
+                  ),
+                ]),
+              );
+            },
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Content softens as it scrolls under the top and bottom edges: the top
+/// edge fades once you have scrolled, the bottom edge while there is more
+/// below. Drawn as a gradient in the page colour over the content, so it
+/// needs no extra layer and stays smooth on any phone.
+class EdgeFade extends StatefulWidget {
+  const EdgeFade({super.key, required this.child, this.top = 28, this.bottom = 44});
+  final Widget child;
+  final double top;
+  final double bottom;
+
+  @override
+  State<EdgeFade> createState() => _EdgeFadeState();
+}
+
+class _EdgeFadeState extends State<EdgeFade> {
+  double _top = 0;
+  double _bottom = 0;
+
+  bool _onMetrics(ScrollMetrics m, int depth) {
+    if (depth != 0 || m.axis != Axis.vertical || !m.hasContentDimensions || !m.hasPixels) return false;
+    final t = m.extentBefore.clamp(0.0, widget.top).toDouble();
+    final b = m.extentAfter.clamp(0.0, widget.bottom).toDouble();
+    if (t != _top || b != _bottom) {
+      setState(() {
+        _top = t;
+        _bottom = b;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = Theme.of(context).scaffoldBackgroundColor;
+    Widget veil(double h, Alignment from) => IgnorePointer(
+          child: SizedBox(
+            height: h,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(begin: from, end: -from, colors: [bg, bg.withValues(alpha: 0)]),
+              ),
+            ),
+          ),
+        );
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _onMetrics(n.metrics, n.depth),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => _onMetrics(n.metrics, n.depth),
+        child: Stack(fit: StackFit.expand, children: [
+          widget.child,
+          if (_top > 0) Positioned(top: 0, left: 0, right: 0, child: veil(_top, Alignment.topCenter)),
+          if (_bottom > 0) Positioned(bottom: 0, left: 0, right: 0, child: veil(_bottom, Alignment.bottomCenter)),
+        ]),
       ),
     );
   }

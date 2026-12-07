@@ -15,7 +15,7 @@ Five tabs, the same on Android and iPhone: **Home · Vault · Create · Plan · 
 | **Create** | Journal (optional mood, milestones, Claude replies kept beside your words), Voice Studio (record with pause, or speak a note that is transcribed), Visual Diary, Creative Studio (poems, stories, scripts, open mic and recitation notes, reel beats, teleprompter). |
 | **Plan** | Today, reminders (ring when EIDOS is closed), tasks (priorities, subtasks, repeats), habits, projects, calendar, weekly review. |
 | **SOUND** | Your own music files only: tracks, artists, albums, playlists (including ones Claude builds from your library), favorites, recent plays, shuffle and repeat. No streaming services. |
-| **Intelligence** | Write or talk to Claude (voice conversation in English, Hindi or Malayalam). No preset prompts: you write what you want, plus optional standing instructions that start empty. Claude also organizes new items in the background (Read, Suggest, Automatic or Execute), with every change logged and undoable. |
+| **Intelligence** | Write to Claude. No preset prompts: you write what you want, plus optional standing instructions that start empty. Claude also organizes new items in the background (Read, Suggest, Automatic or Execute), with every change logged and undoable. |
 | **You** | Identity with a Claude switch per section, cloud sync, security, Claude access, recovery, import from the web edition, appearance. |
 
 How each brief item stands: [docs/PHASES.md](docs/PHASES.md). Detailed module design: [docs/MODULES.md](docs/MODULES.md).
@@ -23,7 +23,7 @@ How each brief item stands: [docs/PHASES.md](docs/PHASES.md). Detailed module de
 ## Two editions, one identity
 
 * **The app** (this repository): Android and iPhone, offline-first. It has encrypted storage, Face ID and fingerprint unlock, real voice recording, reminders and background sync.
-* **The web edition**: [EIDOS on Claude](https://claude.ai/artifact/85uYfcSZZXEnBQwN2vpuwu). It has every area above, saved privately to your Claude account, so it works on any phone or laptop with no install. Claude, dictation and read-aloud are built in. It keeps backups as JSON files, which the app imports through **You › Import from the web edition**.
+* **The web edition**: [EIDOS on Claude](https://claude.ai/artifact/85uYfcSZZXEnBQwN2vpuwu). It has every area above, saved privately to your Claude account, so it works on any phone or laptop with no install. Claude and dictation are built in. It keeps backups as JSON files, which the app imports through **You › Import from the web edition**.
 
 ## How it is built
 

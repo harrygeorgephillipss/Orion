@@ -3,15 +3,23 @@ import 'package:flutter/material.dart';
 import 'core/datakey.dart';
 import 'core/services.dart';
 import 'ui/common.dart';
+import 'ui/intro.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
 class EidosApp extends StatelessWidget {
-  const EidosApp({super.key, required this.services});
+  const EidosApp({super.key, required this.services, this.intro, this.reduceMotion});
   final Services services;
+
+  /// Play the intro at start. By default it follows You › Appearance.
+  final bool? intro;
+
+  /// Overrides the phone's reduce-motion setting for the intro (tests).
+  final bool? reduceMotion;
 
   @override
   Widget build(BuildContext context) {
+    final playIntro = intro ?? services.prefs.get('intro', '1') == '1';
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: services.prefs.theme,
       builder: (c, mode, _) => MaterialApp(
@@ -20,8 +28,14 @@ class EidosApp extends StatelessWidget {
         theme: EidosTheme.light(),
         darkTheme: EidosTheme.dark(),
         themeMode: mode,
-        // The lock covers the whole navigator, including pushed screens.
-        builder: (context, child) => LockGate(child: child ?? const SizedBox.shrink()),
+        // The lock covers the whole navigator, including pushed screens; the
+        // intro plays over everything once, when EIDOS starts.
+        builder: (context, child) => IntroHost(
+          enabled: playIntro,
+          reduceMotion: reduceMotion,
+          blocked: () => services.lock.locked,
+          child: LockGate(child: child ?? const SizedBox.shrink()),
+        ),
         home: const Shell(),
       ),
     );
@@ -55,7 +69,24 @@ class _LockScreenState extends State<LockScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => svc.lock.unlockApp());
+    // Face ID or the fingerprint is asked for once the intro has finished.
+    if (introPhase.value == IntroPhase.done) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => svc.lock.unlockApp());
+    } else {
+      introPhase.addListener(_afterIntro);
+    }
+  }
+
+  void _afterIntro() {
+    if (introPhase.value != IntroPhase.done) return;
+    introPhase.removeListener(_afterIntro);
+    if (mounted) svc.lock.unlockApp();
+  }
+
+  @override
+  void dispose() {
+    introPhase.removeListener(_afterIntro);
+    super.dispose();
   }
 
   @override

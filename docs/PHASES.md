@@ -27,7 +27,7 @@ Status words:
 | CLAUDE organizer pipeline: capture, save, queue, permission check, Claude, validation, update, activity log with undo | Built | Built | Runs on the device: synced data is end-to-end encrypted, so the server cannot read it. Retries with backoff, waits offline, never runs on items open in an editor. |
 | Permission modes: Read, Suggest, Automatic (default), Execute | Built | Built | Delete, overwrite, share, send and security changes always ask. |
 | Intelligence screen: status, suggestions, chat with retrieval, activity log | Built | Built | |
-| Talk with Claude (voice conversation) | Built | Built (where the Claude app offers dictation and read-aloud) | Phone speech-to-text, Claude, phone text-to-speech. Anthropic publishes no speech model API, so this is the same pipeline Claude's own voice mode describes. English, Hindi, Malayalam. |
+| Talk with Claude (voice conversation) | Removed | Removed | Removed at Harry's request (7 Dec 2026). Claude is reached by writing. Spoken notes in Voice Studio stay: they only turn speech into text. |
 | No preset prompts | Built | Built | Journal prompts and preset Claude actions removed. "Ask Claude" takes your own words; your standing instructions start empty. |
 | Pictures in notes; profile photo | Built | Built | Choose a picture or take one. |
 | IDENTITY dossier with per-section Claude switches | Built | Built | Birth, family, schools and other names start empty for Harry to fill in. Nothing is inferred. |

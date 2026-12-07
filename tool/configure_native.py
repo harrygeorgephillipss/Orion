@@ -149,6 +149,45 @@ ICON_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
 </resources>
 """
 
+# Launch screen: plain black, so the drawn intro begins on the same black
+# with no flash of white and no icon in between. Android 12+ shows the app
+# icon on its splash unless it is given a blank one.
+LAUNCH_BACKGROUND = """<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@android:color/black" />
+</layer-list>
+"""
+
+SPLASH_BLANK = """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#00000000" />
+    <size android:width="1dp" android:height="1dp" />
+</shape>
+"""
+
+
+def launch_styles(normal_parent: str, v31: bool) -> str:
+    splash = (
+        """        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+"""
+        if v31
+        else ""
+    )
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- While EIDOS starts: black, the first frame of the intro. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+{splash}    </style>
+    <!-- Behind the app while it runs. -->
+    <style name="NormalTheme" parent="{normal_parent}">
+        <item name="android:windowBackground">?android:colorBackground</item>
+    </style>
+</resources>
+"""
+
+
 # Release signing: used when android/key.properties exists (CI writes it from
 # repository secrets); otherwise the debug key is used.
 # In build.gradle.kts, `java` names the Java plugin extension, so the class
@@ -211,9 +250,6 @@ import workmanager
 QUERIES = """    <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -336,6 +372,20 @@ def patch_android() -> None:
         (res / "values/ic_launcher_background.xml").write_text(ICON_BACKGROUND)
         log(f"launcher icon: {copied} files + adaptive icon")
 
+    for folder in ("drawable", "drawable-v21"):
+        (res / folder).mkdir(parents=True, exist_ok=True)
+        (res / folder / "launch_background.xml").write_text(LAUNCH_BACKGROUND)
+    (res / "drawable/splash_blank.xml").write_text(SPLASH_BLANK)
+    for folder, parent, v31 in (
+        ("values", "@android:style/Theme.Light.NoTitleBar", False),
+        ("values-night", "@android:style/Theme.Black.NoTitleBar", False),
+        ("values-v31", "@android:style/Theme.Light.NoTitleBar", True),
+        ("values-night-v31", "@android:style/Theme.Black.NoTitleBar", True),
+    ):
+        (res / folder).mkdir(parents=True, exist_ok=True)
+        (res / folder / "styles.xml").write_text(launch_styles(parent, v31))
+    log("launch screen: black, no splash icon (Android 12+)")
+
 
 def patch_ios() -> None:
     if not IOS.exists():
@@ -390,6 +440,24 @@ def patch_ios() -> None:
                 shutil.copyfile(src, dest)
                 n += 1
         log(f"app icon: {n} sizes")
+
+    storyboard = IOS / "Runner/Base.lproj/LaunchScreen.storyboard"
+    if storyboard.exists():
+        t = storyboard.read_text()
+        t, n = re.subn(
+            r'<color key="backgroundColor"[^>]*/>',
+            '<color key="backgroundColor" red="0.0" green="0.0" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>',
+            t,
+        )
+        if n == 0:
+            t, n = re.subn(
+                r'(<view key="view"[^>]*>)',
+                '\\1\n                        <color key="backgroundColor" red="0.0" green="0.0" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>',
+                t,
+                count=1,
+            )
+        storyboard.write_text(t)
+        log(f"LaunchScreen.storyboard: black ({n} colour{'s' if n != 1 else ''})")
 
     delegate = IOS / "Runner/AppDelegate.swift"
     if not delegate.exists():

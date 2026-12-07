@@ -46,12 +46,7 @@ Claude organizes new items in the background (see ARCHITECTURE.md › Claude org
 A restricted page behind biometrics. Never searched, organized or included in identity context; added to one conversation only when switched on there.
 
 ## Creative Studio · `creation`
-Pieces are tagged Poem, Story, Lyrics or Script, with word count and read-aloud time. The Claude second reader offers four tools:
-
-* **Honest read:** what lands, what's weak, and one edit to try.
-* **Rhymes:** English and Hinglish rhymes.
-* **Tighten:** a tightened version. Using it keeps the old version in history.
-* **Teaser:** a teaser line, a caption and hashtags.
+Pieces are tagged Poem, Story, Lyrics or Script, with word count and read-aloud time. **Ask Claude** takes your own question about the piece; there are no preset tools. An answer can be copied into the piece, and the old text stays in version history.
 
 **Reel beats** splits a piece into timed narration beats, with an adjustable pace and a 30, 60 or 90 second fit check. The **teleprompter** highlights each beat in turn at the chosen speed.
 

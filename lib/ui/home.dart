@@ -8,11 +8,12 @@ import '../core/record.dart';
 import '../core/sync.dart';
 import 'common.dart';
 import 'intelligence.dart';
+import 'intro.dart';
 import 'library.dart';
 import 'minimal.dart';
 import 'plan.dart';
-import 'settings.dart';
 import 'shell.dart';
+import 'theme.dart';
 import 'vault.dart';
 
 /// Home widgets, in their default order. The person can hide and reorder them.
@@ -194,28 +195,9 @@ class _HomeBodyState extends State<HomeBody> {
         final now = DateTime.now();
         final hidden = homeHidden();
         final side = math.max(0.0, (MediaQuery.of(c).size.width - 760) / 2);
-        return SafeArea(
-          bottom: false,
-          child: ListView(padding: EdgeInsets.fromLTRB(side, 0, side, 40), children: [
+        final rows = <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 4, 0),
-              child: Row(children: [
-                const EidosMark(size: 24),
-                const SizedBox(width: 10),
-                Text('EIDOS', style: Theme.of(c).textTheme.titleSmall?.copyWith(letterSpacing: 4, fontWeight: FontWeight.w700)),
-                // Takes what is left, so small phones never overflow: the
-                // status text shortens, then only its dot remains.
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: _SyncChip(onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const SyncPage()))),
-                  ),
-                ),
-                ...shellActions(c),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
               child: Text(_greeting(name), style: Theme.of(c).textTheme.headlineMedium),
             ),
             Padding(
@@ -226,7 +208,7 @@ class _HomeBodyState extends State<HomeBody> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+              padding: const EdgeInsets.fromLTRB(12, 22, 12, 4),
               child: Row(children: [
                 _Capture(key: const Key('capture-note'), icon: Icons.sticky_note_2_outlined, label: 'Note', onTap: () => newNote(c)),
                 _Capture(key: const Key('capture-voice'), icon: Icons.mic_none_rounded, label: 'Voice', onTap: () => goTo(2, segment: 1)),
@@ -251,39 +233,65 @@ class _HomeBodyState extends State<HomeBody> {
                 child: const Text('Customize Home'),
               ),
             ),
-          ]),
+          ];
+        // Each row arrives a moment after the one above it when the intro
+        // hands over; the edges soften as the list scrolls.
+        return EdgeFade(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(side, 0, side, 40),
+            children: [for (var i = 0; i < rows.length; i++) IntroReveal.row(i, child: rows[i])],
+          ),
         );
       },
     );
   }
 }
 
-class _Capture extends StatelessWidget {
+/// Quick capture: an icon in a thin grey ring with its word under it. No
+/// fill and no box; the ring and icon light up while pressed.
+class _Capture extends StatefulWidget {
   const _Capture({super.key, required this.icon, required this.label, required this.onTap});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
   @override
+  State<_Capture> createState() => _CaptureState();
+}
+
+class _CaptureState extends State<_Capture> {
+  bool _down = false;
+
+  void _set(bool v) {
+    if (_down != v) setState(() => _down = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final ink = _down ? cs.primary : cs.onSurfaceVariant;
     return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Listener(
+        onPointerDown: (_) => _set(true),
+        onPointerUp: (_) => _set(false),
+        onPointerCancel: (_) => _set(false),
         child: Pressable(
           scale: 0.94,
-          label: label,
-          onTap: onTap,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: cs.surface, borderRadius: BorderRadius.circular(20)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Column(children: [
-                Icon(icon, color: cs.primary, size: 22),
-                const SizedBox(height: 8),
-                Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              ]),
-            ),
+          label: widget.label,
+          onTap: widget.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(children: [
+              AnimatedContainer(
+                duration: kQuick,
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink.withValues(alpha: _down ? 0.9 : 0.45), width: 1.2)),
+                child: Icon(widget.icon, size: 21, color: ink),
+              ),
+              const SizedBox(height: 8),
+              Text(widget.label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: _down ? cs.primary : cs.onSurfaceVariant)),
+            ]),
           ),
         ),
       ),
@@ -344,8 +352,9 @@ class HomeCustomizePage extends StatelessWidget {
   }
 }
 
-class _SyncChip extends StatelessWidget {
-  const _SyncChip({required this.onTap});
+/// Sync status in the header: a dot, and the words when there is room.
+class SyncChip extends StatelessWidget {
+  const SyncChip({super.key, required this.onTap});
   final VoidCallback onTap;
 
   @override

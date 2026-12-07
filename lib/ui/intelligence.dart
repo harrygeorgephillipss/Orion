@@ -8,7 +8,6 @@ import 'common.dart';
 import 'minimal.dart';
 import 'settings.dart';
 import 'vault.dart';
-import 'voice_chat.dart';
 
 const _modeText = <OrgMode, String>{
   OrgMode.read: 'Read: Claude summarizes new items and changes nothing.',
@@ -52,20 +51,12 @@ class IntelligencePage extends StatelessWidget {
                   Text('Last attempt: ${org.lastError}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
                 ],
                 const SizedBox(height: 18),
-                Row(children: [
-                  QuietAction(
-                    key: const Key('talk-to-claude'),
-                    icon: Icons.mic_none_rounded,
-                    label: 'Talk',
-                    onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const VoiceChatPage())),
-                  ),
-                  const SizedBox(width: 28),
-                  QuietAction(
-                    icon: Icons.chat_bubble_outline_rounded,
-                    label: 'Write',
-                    onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const AskPage())),
-                  ),
-                ]),
+                QuietAction(
+                  key: const Key('write-to-claude'),
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'Write to Claude',
+                  onTap: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => const AskPage())),
+                ),
               ]),
             ),
             const QuietHeader('Your instructions for Claude'),
