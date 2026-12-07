@@ -429,12 +429,10 @@ class _VoiceBodyState extends State<VoiceBody> with WidgetsBindingObserver {
         return;
       }
       await _player.stop();
-      // On Android, ADTS AAC: a recording cut short (the phone closing EIDOS)
-      // still plays up to where it stopped.
-      final ext = Platform.isAndroid ? 'aac' : 'm4a';
+      const ext = 'm4a';
       _name = Media.newName(ext);
       await _rec.start(
-        RecordConfig(encoder: Platform.isAndroid ? AudioEncoder.aacAdts : AudioEncoder.aacLc, bitRate: 128000, sampleRate: 44100),
+        const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 128000, sampleRate: 44100),
         path: Media.file(_name!).path,
       );
       // Saved from the first second, so nothing is lost if the app is closed.
