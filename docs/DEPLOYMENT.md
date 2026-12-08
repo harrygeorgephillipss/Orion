@@ -16,7 +16,9 @@ The order matters, because each step produces something the next one needs:
 Android only lets an app update over an older copy signed with the same key,
 and passkeys are tied to that key too. Make it once and keep it.
 
-1. In the repository: **Actions → Create signing key → Run workflow**. Type
+1. The repository must be **private** while you do this (the workflow refuses
+   to run otherwise, because anyone can download artifacts from a public
+   repository). Then: **Actions → Create signing key → Run workflow**. Type
    `MAKE A NEW KEY` in the box and run it.
 2. Open the finished run. Its **Summary** shows an `EPISTO_ANDROID_CERT_SHA256=…`
    line — keep that page open.

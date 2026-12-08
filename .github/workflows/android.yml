@@ -77,7 +77,10 @@ jobs:
 
       - name: Passkey settings for this build
         run: |
-          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk > cert.txt || true
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          # minSdk 28 APKs carry only v2/v3 signatures, which keytool can't read.
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$APKSIGNER" verify --print-certs "$APK" > cert.txt 2>&1 || keytool -printcert -jarfile "$APK" > cert.txt 2>&1 || true
           python3 tool/apk_key_hash.py cert.txt | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$HAS_KEYSTORE" != "true" ]; then
             {

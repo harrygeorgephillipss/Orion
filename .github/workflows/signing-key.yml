@@ -19,6 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event.inputs.confirm == 'MAKE A NEW KEY'
     steps:
+      # Artifacts of public repositories can be downloaded by anyone, so the
+      # key is only ever handed out from a private repository.
+      - name: Check the repository is private
+        if: github.event.repository.private != true
+        run: |
+          echo "::error::This repository is public, so anyone could download the key artifact. Make it private (Settings → General → Change visibility), run this workflow, then make it public again if you like."
+          exit 1
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -29,7 +37,7 @@ jobs:
           set -euo pipefail
           umask 077
           mkdir -p "$RUNNER_TEMP/out"
-          PASS="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 32)"
+          PASS="$(openssl rand -hex 24)"
           echo "::add-mask::$PASS"
           keytool -genkeypair -v -storetype PKCS12 -keystore "$RUNNER_TEMP/episto.jks" \
             -alias episto -keyalg RSA -keysize 4096 -validity 10000 \
