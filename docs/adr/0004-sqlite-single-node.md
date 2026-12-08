@@ -4,9 +4,9 @@
 
 ## Context
 
-The first deployments are a student's test server with a handful of people,
-managed from a phone. Simplicity and zero dependencies matter more than
-horizontal scale.
+The first deployments are small test servers with a handful of people,
+managed without a desktop computer. Simplicity and zero dependencies matter
+more than horizontal scale.
 
 ## Decision
 
