@@ -1,0 +1,16 @@
+{
+  "name": "episto-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "EPISTO backend: passkey auth, E2EE message delivery, Stories, Notes, Discover, Circles and call signalling.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 \"test/*.test.js\"",
+    "dev": "EPISTO_ALLOW_DEV_PLAINTEXT=true node --disable-warning=ExperimentalWarning --watch src/index.js"
+  },
+  "license": "UNLICENSED"
+}
