@@ -1,0 +1,53 @@
+# Render Blueprint for the EPISTO server (Dashboard → New → Blueprint → this repo).
+#
+# The FREE plan costs nothing, but Render wipes the service's disk whenever it
+# sleeps (after 15 minutes without traffic), restarts or redeploys. Accounts,
+# messages and photos disappear each time. Fine for a first look only.
+#
+# To keep data: change `plan: free` to `plan: starter` (paid) and uncomment the
+# `disk` block. See docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: episto
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: node --version
+    startCommand: npm start
+    healthCheckPath: /healthz
+    buildFilter:
+      paths:
+        - server/**
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Rate limits use the visitor's address as Render's edge reports it.
+      - key: EPISTO_CLIENT_IP_HEADER
+        value: true-client-ip
+      - key: EPISTO_TRUST_PROXY
+        value: "true"
+      # This build of the app sends messages in a development format that is
+      # NOT end-to-end encrypted. Remove this once the MLS client ships.
+      - key: EPISTO_ALLOW_DEV_PLAINTEXT
+        value: "true"
+      # Paste the value the "Android APK" workflow prints (Actions → run → Summary).
+      # Passkeys only work once this is set.
+      - key: EPISTO_ANDROID_CERT_SHA256
+        sync: false
+      # Optional: calls need a LiveKit server.
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+    # Paid plans only. Keeps the database and media across restarts.
+    # disk:
+    #   name: episto-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    # …and add these two envVars when you enable the disk:
+    #   - key: EPISTO_DB_PATH
+    #     value: /var/data/episto.db
+    #   - key: EPISTO_MEDIA_DIR
+    #     value: /var/data/media

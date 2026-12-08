@@ -13,7 +13,9 @@ export function registerAccountRoutes(router, { db, hub, config }) {
     return {
       exportedAt: ctx.now,
       format: 'episto-export-v1',
-      note: 'Private messages are end-to-end encrypted. The server holds only ciphertext it cannot read, so message contents are not part of this export.',
+      note: config.allowDevPlaintext
+        ? 'Message contents are not part of this export. This server also accepts the development message format, which is NOT end-to-end encrypted: messages sent that way are stored in a form the server operator can read.'
+        : 'Message contents are not part of this export. The server accepts only MLS-encrypted messages and holds no keys to decrypt them.',
       account: {
         id: a.id, epistoId: a.episto_id, username: a.username, displayName: a.display_name, bio: a.bio,
         links: JSON.parse(a.links_json), createdAt: a.created_at, usernameChangedAt: a.username_changed_at,

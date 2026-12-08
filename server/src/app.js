@@ -20,6 +20,7 @@ import { registerCircleRoutes } from './features/circles.js';
 import { registerCallRoutes } from './features/calls.js';
 import { registerAccountRoutes } from './features/account.js';
 import { registerInviteRoutes } from './features/invites.js';
+import { registerWebRoutes } from './features/web.js';
 import { runRetention } from './jobs/retention.js';
 
 const MAX_JSON_BYTES = 256 * 1024;
@@ -95,6 +96,7 @@ export function createApp(config, { now = () => Date.now(), logger = createLogge
   registerCallRoutes(router, deps);
   registerAccountRoutes(router, deps);
   registerInviteRoutes(router, deps);
+  registerWebRoutes(router, deps);
 
   router.get('/healthz', () => ({ ok: true, time: now() }), { auth: false });
   router.get('/.well-known/assetlinks.json', () => {
@@ -109,9 +111,15 @@ export function createApp(config, { now = () => Date.now(), logger = createLogge
   }, { auth: false });
 
   const clientIp = (req) => {
+    if (config.clientIpHeader) {
+      const v = String(req.headers[config.clientIpHeader] || '').trim();
+      if (v) return v;
+    }
     if (config.trustProxy) {
-      const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-      if (fwd) return fwd;
+      // Proxies append to X-Forwarded-For; earlier entries come from the client
+      // and can be forged, so only the last one is trusted.
+      const hops = String(req.headers['x-forwarded-for'] || '').split(',').map((h) => h.trim()).filter(Boolean);
+      if (hops.length) return hops[hops.length - 1];
     }
     return req.socket.remoteAddress || 'unknown';
   };

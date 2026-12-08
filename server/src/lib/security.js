@@ -53,7 +53,8 @@ export function normalizeEpistoId(input) {
   return EPISTO_ID_RE.test(s) ? s : null;
 }
 
-// Recovery codes: 10 groups of 4 Crockford characters ≈ 50 bits each.
+// Recovery codes: 10 random Crockford base32 characters (50 bits), shown as
+// XXXXX-XXXXX. Stored only as scrypt hashes; each works once.
 export function newRecoveryCode() {
   const bytes = crypto.randomBytes(10);
   let out = '';

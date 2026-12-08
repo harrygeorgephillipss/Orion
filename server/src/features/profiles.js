@@ -170,7 +170,7 @@ export function registerProfileRoutes(router, { db, config, hub }) {
     const me = db.one('SELECT username, episto_id, display_name FROM accounts WHERE id = ?', ctx.auth.accountId);
     // Only public identifiers are exposed in invitation links and QR codes.
     const url = `${config.publicUrl.replace(/\/$/, '')}/u/${me.username}`;
-    return { url, deepLink: `episto://u/${me.episto_id}`, username: me.username, epistoId: me.episto_id, displayName: me.display_name };
+    return { url, deepLink: `episto://open/u/${me.username}`, username: me.username, epistoId: me.episto_id, displayName: me.display_name };
   });
 
   router.get('/v1/accounts/:id', (ctx) => {

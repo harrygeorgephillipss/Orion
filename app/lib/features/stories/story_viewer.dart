@@ -1,0 +1,467 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/app_state.dart';
+import '../../core/models.dart';
+import '../../core/repository.dart';
+import '../../design/async_view.dart';
+import '../../design/tokens.dart';
+import '../../design/widgets.dart';
+import 'story_style.dart';
+
+/// Full-screen Story viewer: tap right/left to move, hold to pause, swipe
+/// down to close. Viewing, reactions, poll votes and replies go to the server.
+class StoryViewerScreen extends StatefulWidget {
+  const StoryViewerScreen({super.key, required this.groups, required this.startIndex});
+  final List<StoryGroup>? groups;
+  final int startIndex;
+
+  @override
+  State<StoryViewerScreen> createState() => _StoryViewerScreenState();
+}
+
+class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _progress = AnimationController(vsync: this, duration: EpMotion.storySegment)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed) _next();
+    });
+  List<StoryGroup> _groups = [];
+  int _g = 0;
+  int _s = 0;
+  final Map<String, Story> _updated = {};
+  final Set<String> _liked = {};
+  final _reply = TextEditingController();
+  final _replyFocus = FocusNode();
+  bool _loading = true;
+
+  Repository get _repo => AppScope.read(context).repo;
+
+  @override
+  void initState() {
+    super.initState();
+    _replyFocus.addListener(() {
+      if (_replyFocus.hasFocus) {
+        _progress.stop();
+      } else {
+        _progress.forward();
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _init());
+  }
+
+  Future<void> _init() async {
+    var groups = widget.groups;
+    if (groups == null) {
+      try {
+        groups = await _repo.storyFeed();
+      } catch (_) {
+        groups = const [];
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _groups = groups!;
+      _g = widget.startIndex.clamp(0, _groups.isEmpty ? 0 : _groups.length - 1).toInt();
+      _s = _firstUnseen(_g);
+      _loading = false;
+    });
+    _show();
+  }
+
+  int _firstUnseen(int g) {
+    if (_groups.isEmpty) return 0;
+    final i = _groups[g].stories.indexWhere((s) => !s.viewed);
+    return i < 0 ? 0 : i;
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    _reply.dispose();
+    _replyFocus.dispose();
+    super.dispose();
+  }
+
+  Story get _story {
+    final s = _groups[_g].stories[_s];
+    return _updated[s.id] ?? s;
+  }
+
+  void _show() {
+    if (_groups.isEmpty) return;
+    final s = _story;
+    if (!_groups[_g].isMe) _repo.markStoryViewed(s.id).catchError((_) {});
+    _progress
+      ..reset()
+      ..forward();
+  }
+
+  void _next() {
+    if (_groups.isEmpty) return;
+    if (_s + 1 < _groups[_g].stories.length) {
+      setState(() => _s++);
+    } else if (_g + 1 < _groups.length) {
+      setState(() {
+        _g++;
+        _s = _firstUnseen(_g);
+      });
+    } else {
+      _close();
+      return;
+    }
+    _show();
+  }
+
+  void _prev() {
+    if (_s > 0) {
+      setState(() => _s--);
+    } else if (_g > 0) {
+      setState(() {
+        _g--;
+        _s = 0;
+      });
+    }
+    _show();
+  }
+
+  void _close() {
+    if (mounted && context.canPop()) context.pop();
+  }
+
+  Future<void> _vote(int option) async {
+    final s = _story;
+    try {
+      final updated = await _repo.votePoll(s.id, option);
+      if (updated != null && mounted) setState(() => _updated[s.id] = updated);
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+    }
+  }
+
+  Future<void> _like() async {
+    final s = _story;
+    HapticFeedback.lightImpact();
+    setState(() => _liked.add(s.id));
+    try {
+      await _repo.reactStory(s.id, '♥');
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+    }
+  }
+
+  Future<void> _sendReply() async {
+    final text = _reply.text.trim();
+    if (text.isEmpty) return;
+    final s = _story;
+    _replyFocus.unfocus();
+    try {
+      final convId = await _repo.storyReply(s.id);
+      await _repo.send(convId, MessageBody(kind: 'text', text: text, storyId: s.id, replyPreview: 'Story: ${s.text ?? s.caption ?? 'photo'}'), newClientMsgId());
+      _reply.clear();
+      if (mounted) showToast(context, 'Reply sent privately');
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+    }
+  }
+
+  Future<void> _viewers() async {
+    _progress.stop();
+    final s = _story;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SizedBox(
+        height: 420,
+        child: AsyncView<List<StoryViewer>>(
+          load: () => _repo.storyViewers(s.id),
+          builder: (context, viewers, reload) {
+            final p = EpPalette.of(context);
+            if (viewers.isEmpty) return const EpEmpty(icon: Icons.visibility_outlined, title: 'No views yet');
+            return ListView(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(EpSpace.xl, 0, EpSpace.xl, EpSpace.s),
+                child: Text('${viewers.length} ${viewers.length == 1 ? 'view' : 'views'}', style: EpType.headline.copyWith(color: p.ink)),
+              ),
+              for (final v in viewers)
+                ListTile(
+                  leading: EpAvatar(id: v.account.id, name: v.account.displayName, size: EpSize.avatarM),
+                  title: Text(v.account.displayName),
+                  subtitle: Text(shortTime(v.viewedAt), style: EpType.footnote.copyWith(color: p.secondary)),
+                  trailing: v.reaction == null ? null : Icon(Icons.favorite_rounded, color: p.ink, size: 18),
+                ),
+            ]);
+          },
+        ),
+      ),
+    );
+    if (mounted) _progress.forward();
+  }
+
+  Future<void> _delete() async {
+    final s = _story;
+    try {
+      await _repo.deleteStory(s.id);
+      if (mounted) _close();
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const white = Color(0xFFFFFFFF);
+    if (_loading) return const Scaffold(backgroundColor: Color(0xFF000000), body: EpLoading());
+    if (_groups.isEmpty) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF000000),
+        appBar: AppBar(backgroundColor: const Color(0xFF000000)),
+        body: const EpEmpty(icon: Icons.data_usage_rounded, title: 'No Stories right now'),
+      );
+    }
+    final group = _groups[_g];
+    final s = _story;
+    final mine = group.isMe;
+    final width = MediaQuery.sizeOf(context).width;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF000000),
+      resizeToAvoidBottomInset: true,
+      body: GestureDetector(
+        onLongPressStart: (_) => _progress.stop(),
+        onLongPressEnd: (_) => _progress.forward(),
+        onVerticalDragEnd: (d) {
+          if ((d.primaryVelocity ?? 0) > 500) _close();
+        },
+        onTapUp: (d) {
+          if (d.globalPosition.dx < width * 0.33) {
+            _prev();
+          } else {
+            _next();
+          }
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _StoryContent(story: s, repo: _repo),
+            if (s.poll != null)
+              Center(
+                child: _PollCard(poll: s.poll!, onVote: _vote),
+              ),
+            // Top: progress, owner, close.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000)]),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(EpSpace.m, EpSpace.s, EpSpace.xs, EpSpace.xxl),
+                    child: Column(
+                      children: [
+                        Row(children: [
+                          for (var i = 0; i < group.stories.length; i++)
+                            Expanded(
+                              child: Container(
+                                height: 3,
+                                margin: const EdgeInsets.symmetric(horizontal: 2),
+                                decoration: BoxDecoration(color: white.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(2)),
+                                child: i < _s
+                                    ? Container(color: white)
+                                    : i == _s
+                                        ? AnimatedBuilder(
+                                            animation: _progress,
+                                            builder: (context, _) => FractionallySizedBox(
+                                              alignment: Alignment.centerLeft,
+                                              widthFactor: _progress.value,
+                                              child: Container(decoration: BoxDecoration(color: white, borderRadius: BorderRadius.circular(2))),
+                                            ),
+                                          )
+                                        : null,
+                              ),
+                            ),
+                        ]),
+                        const SizedBox(height: EpSpace.m),
+                        Row(children: [
+                          EpAvatar(id: group.owner.id, name: group.owner.displayName, size: 36),
+                          const SizedBox(width: EpSpace.s + 2),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${mine ? 'Your Story' : group.owner.displayName}  ·  ${shortTime(s.createdAt)}',
+                                  style: EpType.subhead.copyWith(color: white, fontWeight: FontWeight.w600),
+                                ),
+                                if (s.audience == 'close_friends')
+                                  Text('Close Friends', style: EpType.caption.copyWith(color: white.withValues(alpha: 0.85))),
+                              ],
+                            ),
+                          ),
+                          if (mine)
+                            IconButton(
+                              tooltip: 'Delete Story',
+                              onPressed: _delete,
+                              icon: const Icon(Icons.delete_outline_rounded, color: white),
+                            ),
+                          IconButton(tooltip: 'Close', onPressed: _close, icon: const Icon(Icons.close_rounded, color: white)),
+                        ]),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Bottom: reply or viewers.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(EpSpace.m, EpSpace.s, EpSpace.m, EpSpace.m),
+                  child: mine
+                      ? Center(
+                          child: TextButton.icon(
+                            onPressed: _viewers,
+                            style: TextButton.styleFrom(foregroundColor: white),
+                            icon: const Icon(Icons.visibility_outlined),
+                            label: Text(s.viewCount == null ? 'Viewers' : '${s.viewCount} views'),
+                          ),
+                        )
+                      : Row(children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _reply,
+                              focusNode: _replyFocus,
+                              enabled: s.allowReplies,
+                              onSubmitted: (_) => _sendReply(),
+                              textInputAction: TextInputAction.send,
+                              style: EpType.body.copyWith(color: white),
+                              decoration: InputDecoration(
+                                hintText: s.allowReplies ? 'Reply privately to ${group.owner.displayName.split(' ').first}' : 'Replies are off',
+                                hintStyle: EpType.body.copyWith(color: white.withValues(alpha: 0.7)),
+                                filled: true,
+                                fillColor: const Color(0x55000000),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: white.withValues(alpha: 0.6))),
+                                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: white)),
+                                disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: white.withValues(alpha: 0.3))),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'React with a heart',
+                            onPressed: _like,
+                            icon: Icon(
+                              _liked.contains(s.id) || s.myReaction != null ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                              color: white,
+                              size: 28,
+                            ),
+                          ),
+                          IconButton(tooltip: 'Send reply', onPressed: _sendReply, icon: const Icon(Icons.send_rounded, color: white)),
+                        ]),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StoryContent extends StatelessWidget {
+  const _StoryContent({required this.story, required this.repo});
+  final Story story;
+  final Repository repo;
+
+  @override
+  Widget build(BuildContext context) {
+    if (story.kind != 'text' && story.mediaId != null && !repo.isDemo) {
+      return Stack(fit: StackFit.expand, children: [
+        Image.network(
+          repo.mediaUrl(story.mediaId!),
+          headers: repo.mediaHeaders,
+          fit: BoxFit.cover,
+          loadingBuilder: (context, child, progress) => progress == null ? child : const EpLoading(),
+          errorBuilder: (context, error, stack) => const Center(
+            child: Text('This photo could not be loaded', style: TextStyle(color: Color(0xFFFFFFFF))),
+          ),
+        ),
+        if (story.caption != null)
+          Positioned(
+            left: EpSpace.xxl,
+            right: EpSpace.xxl,
+            bottom: 140,
+            child: Text(
+              story.caption!,
+              textAlign: TextAlign.center,
+              style: EpType.title.copyWith(color: const Color(0xFFFFFFFF), shadows: const [Shadow(color: Color(0x99000000), blurRadius: 12)]),
+            ),
+          ),
+      ]);
+    }
+    final bg = StoryStyle.background(story.background);
+    return Container(
+      color: bg,
+      padding: const EdgeInsets.symmetric(horizontal: EpSpace.huge, vertical: 140),
+      alignment: Alignment.center,
+      child: Text(
+        story.poll != null ? '' : (story.text ?? ''),
+        textAlign: TextAlign.center,
+        style: StoryStyle.font(story.font, 30, StoryStyle.text(story.background)),
+      ),
+    );
+  }
+}
+
+class _PollCard extends StatelessWidget {
+  const _PollCard({required this.poll, required this.onVote});
+  final StoryPoll poll;
+  final ValueChanged<int> onVote;
+
+  @override
+  Widget build(BuildContext context) {
+    final voted = poll.myVote != null;
+    final total = (poll.counts ?? const <int>[]).fold<int>(0, (a, b) => a + b);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: EpSpace.huge),
+      padding: const EdgeInsets.all(EpSpace.xl),
+      decoration: BoxDecoration(color: const Color(0xFFFFFFFF), borderRadius: BorderRadius.circular(EpRadius.large + 2)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(poll.question, textAlign: TextAlign.center, style: EpType.headline.copyWith(color: const Color(0xFF000000))),
+          const SizedBox(height: EpSpace.m),
+          for (var i = 0; i < poll.options.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(top: EpSpace.s),
+              child: SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: TextButton(
+                  onPressed: voted ? null : () => onVote(i),
+                  style: TextButton.styleFrom(
+                    backgroundColor: poll.myVote == i ? const Color(0xFF000000) : const Color(0xFFF2F2F4),
+                    foregroundColor: poll.myVote == i ? const Color(0xFFFFFFFF) : const Color(0xFF000000),
+                    disabledForegroundColor: poll.myVote == i ? const Color(0xFFFFFFFF) : const Color(0xFF000000),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(EpRadius.medium)),
+                  ),
+                  child: Text(
+                    voted && total > 0 ? '${poll.options[i]} · ${((poll.counts![i] / total) * 100).round()}%' : poll.options[i],
+                    style: EpType.name,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

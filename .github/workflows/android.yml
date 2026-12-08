@@ -1,0 +1,95 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['app/**']
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'EPISTO server address to build in (optional, e.g. https://episto-xyz.onrender.com)'
+        required: false
+        default: ''
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    env:
+      HAS_KEYSTORE: ${{ secrets.EPISTO_KEYSTORE_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Generate Android platform files
+        run: |
+          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
+            flutter create --platforms=android --org app --project-name episto .
+          fi
+
+      - name: Prepare signing key
+        if: env.HAS_KEYSTORE == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.EPISTO_KEYSTORE_B64 }}
+        run: printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/episto.jks"
+
+      - name: Apply EPISTO Android settings
+        env:
+          EPISTO_KEYSTORE_PATH: ${{ env.HAS_KEYSTORE == 'true' && format('{0}/episto.jks', runner.temp) || '' }}
+        run: python3 tool/patch_android.py
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Analyze
+        continue-on-error: true
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        continue-on-error: true
+        run: flutter test
+
+      - name: Build APK
+        env:
+          EPISTO_KEYSTORE_PATH: ${{ runner.temp }}/episto.jks
+          EPISTO_KEYSTORE_PASSWORD: ${{ secrets.EPISTO_KEYSTORE_PASSWORD }}
+          EPISTO_KEY_ALIAS: ${{ secrets.EPISTO_KEY_ALIAS || 'episto' }}
+          EPISTO_KEY_PASSWORD: ${{ secrets.EPISTO_KEY_PASSWORD || secrets.EPISTO_KEYSTORE_PASSWORD }}
+          SERVER_URL: ${{ github.event.inputs.server_url || vars.EPISTO_SERVER_URL }}
+        run: flutter build apk --release --dart-define=EPISTO_SERVER_URL="$SERVER_URL"
+
+      - name: Passkey settings for this build
+        run: |
+          keytool -printcert -jarfile build/app/outputs/flutter-apk/app-release.apk > cert.txt || true
+          python3 tool/apk_key_hash.py cert.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$HAS_KEYSTORE" != "true" ]; then
+            {
+              echo ""
+              echo "> **Temporary signing key.** This APK is signed with a debug key that changes on every build,"
+              echo "> so passkeys stop working after each update and Android makes you uninstall first."
+              echo "> Run the **Create signing key** workflow once to fix this (see docs/DEPLOYMENT.md)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: episto-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14

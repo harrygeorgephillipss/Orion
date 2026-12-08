@@ -1,6 +1,7 @@
 // Interest-based discovery. Signals used: interests the user explicitly
 // selected, mutual connections and public Circle membership. Message
-// contents are never available to the server and are never used.
+// contents are never used (and once the MLS client ships, the server
+// can't read them at all).
 import { normalizeEpistoId } from '../lib/security.js';
 import { normalizeUsername } from '../lib/usernames.js';
 import { badRequest } from '../lib/errors.js';

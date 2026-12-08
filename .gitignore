@@ -1,0 +1,48 @@
+# Server
+server/node_modules/
+server/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Flutter / Android (platform files are generated in CI; only the
+# customised ones below android/app/src/main are committed)
+app/.dart_tool/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+app/.pub-cache/
+app/.pub/
+app/build/
+app/.metadata
+app/android/.gradle/
+app/android/gradle/
+app/android/gradlew
+app/android/gradlew.bat
+app/android/local.properties
+app/android/*.iml
+app/android/app/build.gradle
+app/android/app/build.gradle.kts
+app/android/build.gradle
+app/android/build.gradle.kts
+app/android/settings.gradle
+app/android/settings.gradle.kts
+app/android/gradle.properties
+app/android/app/src/main/kotlin/
+app/android/app/src/main/java/
+app/android/app/src/debug/
+app/android/app/src/profile/
+app/*.iml
+
+# Secrets — never commit signing keys or environment files
+*.jks
+*.keystore
+*.p12
+key.properties
+.env
+.env.*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

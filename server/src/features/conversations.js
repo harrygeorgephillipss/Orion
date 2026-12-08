@@ -42,7 +42,9 @@ function initialState(db, inviterId, targetId) {
   return privacyOf(db, targetId)?.dm_policy === 'everyone' ? 'active' : 'request';
 }
 
-export function messageDto(m) {
+/** `now` hides disappearing messages the moment they expire, before the retention job erases them. */
+export function messageDto(m, now = null) {
+  const gone = !!m.deleted_at || (now !== null && m.expires_at !== null && m.expires_at <= now);
   return {
     id: m.id,
     conversationId: m.conversation_id,
@@ -53,8 +55,8 @@ export function messageDto(m) {
     kind: m.kind,
     scheme: m.scheme,
     epoch: m.epoch,
-    ciphertext: m.deleted_at ? null : m.ciphertext,
-    deleted: !!m.deleted_at,
+    ciphertext: gone ? null : m.ciphertext,
+    deleted: gone,
     createdAt: m.created_at,
     expiresAt: m.expires_at,
   };
@@ -404,7 +406,7 @@ export function registerConversationRoutes(router, { db, config, hub }) {
         conv.id, member.joined_seq, Number(after) || 0, limit,
       );
     }
-    return { messages: rows.map(messageDto), lastSeq: conv.last_seq, hasMore: rows.length === limit };
+    return { messages: rows.map((m) => messageDto(m, ctx.now)), lastSeq: conv.last_seq, hasMore: rows.length === limit };
   });
 
   router.delete('/v1/conversations/:id/messages/:messageId', (ctx) => {

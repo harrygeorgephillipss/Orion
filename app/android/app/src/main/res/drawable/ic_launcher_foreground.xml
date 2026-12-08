@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EPISTO mark: two open concentric arcs and a connection point. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="26"
+        android:translateY="26"
+        android:scaleX="1.1667"
+        android:scaleY="1.1667">
+        <path
+            android:pathData="M38.72,32.5 A17,17 0 1,0 32.5,38.72"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M31.79,28.5 A9,9 0 1,0 28.5,31.79"
+            android:strokeColor="#8E8E93"
+            android:strokeWidth="3.4"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M36.5,39.3 a2.8,2.8 0 1,0 5.6,0 a2.8,2.8 0 1,0 -5.6,0 z"
+            android:fillColor="#FFFFFF" />
+    </group>
+</vector>

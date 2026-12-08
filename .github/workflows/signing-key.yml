@@ -1,0 +1,67 @@
+name: Create signing key
+
+# Run this once, by hand. It makes the permanent key that signs every EPISTO
+# APK, so updates install over each other and passkeys keep working.
+#
+# The key is handed to you as a short-lived artifact (1 day). Copy its two
+# values into Settings → Secrets and variables → Actions, then delete the
+# artifact. The key never goes into the repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type MAKE A NEW KEY. A new key replaces the old one: everyone must uninstall and reinstall, and passkeys must be re-added.'
+        required: true
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    if: github.event.inputs.confirm == 'MAKE A NEW KEY'
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Generate key
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/out"
+          PASS="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 32)"
+          echo "::add-mask::$PASS"
+          keytool -genkeypair -v -storetype PKCS12 -keystore "$RUNNER_TEMP/episto.jks" \
+            -alias episto -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=EPISTO" -storepass "$PASS" -keypass "$PASS" > /dev/null 2>&1
+          base64 -w0 "$RUNNER_TEMP/episto.jks" > "$RUNNER_TEMP/out/EPISTO_KEYSTORE_B64.txt"
+          printf '%s' "$PASS" > "$RUNNER_TEMP/out/EPISTO_KEYSTORE_PASSWORD.txt"
+          {
+            echo "Create two repository secrets (Settings → Secrets and variables → Actions → New repository secret):"
+            echo ""
+            echo "  Name: EPISTO_KEYSTORE_B64       Value: the whole contents of EPISTO_KEYSTORE_B64.txt"
+            echo "  Name: EPISTO_KEYSTORE_PASSWORD  Value: the contents of EPISTO_KEYSTORE_PASSWORD.txt"
+            echo ""
+            echo "Then delete this artifact from the workflow run page."
+            echo "Keep a private copy of both files somewhere safe (not in the repository):"
+            echo "without them you can never publish an update that installs over this one."
+          } > "$RUNNER_TEMP/out/README.txt"
+          FP="$(keytool -list -v -keystore "$RUNNER_TEMP/episto.jks" -storepass "$PASS" | grep -m1 'SHA256:' | sed 's/.*SHA256: *//')"
+          {
+            echo "### Signing key created"
+            echo ""
+            echo "Download the **episto-signing-key** artifact below (it expires in 1 day) and follow README.txt inside."
+            echo ""
+            echo "After that, every APK is signed with this certificate. Set this on your server:"
+            echo ""
+            echo '```'
+            echo "EPISTO_ANDROID_CERT_SHA256=$FP"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/episto.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: episto-signing-key
+          path: ${{ runner.temp }}/out/
+          retention-days: 1

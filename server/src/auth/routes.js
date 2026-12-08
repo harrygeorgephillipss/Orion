@@ -25,7 +25,11 @@ export function usernameAvailability(db, input, { forAccountId = null, now }) {
   const taken = db.one('SELECT id FROM accounts WHERE username_skeleton = ?', skeleton);
   if (taken && taken.id !== forAccountId) return { username, available: false, reason: 'taken' };
   const hold = db.one('SELECT account_id, release_at FROM username_holds WHERE skeleton = ?', skeleton);
-  if (hold && hold.release_at > now && hold.account_id !== forAccountId) return { username, available: false, reason: 'held' };
+  // A hold keeps a released username for its previous owner; holds left by
+  // deleted accounts (account_id NULL) block everyone until they expire.
+  if (hold && hold.release_at > now && (hold.account_id === null || hold.account_id !== forAccountId)) {
+    return { username, available: false, reason: 'held' };
+  }
   return { username, available: true, reason: null };
 }
 

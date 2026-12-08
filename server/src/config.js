@@ -6,9 +6,26 @@ function list(v, fallback = []) {
   return v.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
+/** "ab:cd:…" or "abcd…" → "AB:CD:…" (the form Digital Asset Links expects). */
+export function normalizeFingerprint(fp) {
+  const hex = String(fp).replace(/[:\s]/g, '').toUpperCase();
+  if (!/^[0-9A-F]{64}$/.test(hex)) throw new Error(`EPISTO_ANDROID_CERT_SHA256: not a SHA-256 fingerprint: ${fp}`);
+  return hex.match(/../g).join(':');
+}
+
+/** The WebAuthn origin Android reports for apps signed with this certificate. */
+export function apkKeyHashOrigin(fp) {
+  return 'android:apk-key-hash:' + Buffer.from(normalizeFingerprint(fp).replace(/:/g, ''), 'hex').toString('base64url');
+}
+
 export function loadConfig(env = process.env, overrides = {}) {
-  const rpId = env.EPISTO_RP_ID || 'localhost';
-  const publicUrl = env.EPISTO_PUBLIC_URL || `http://${rpId}:${env.PORT || 8080}`;
+  // On Render, the service's own address is used unless you set these.
+  const rpId = env.EPISTO_RP_ID || env.RENDER_EXTERNAL_HOSTNAME || 'localhost';
+  const publicUrl = env.EPISTO_PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://${rpId}:${env.PORT || 8080}`;
+  const fingerprints = list(env.EPISTO_ANDROID_CERT_SHA256).map(normalizeFingerprint);
+  // Origins accepted in clientDataJSON: the web origin plus, for each signing
+  // certificate, the "android:apk-key-hash:…" origin Android apps report.
+  const origins = [...new Set([...list(env.EPISTO_ORIGINS, [publicUrl]), ...fingerprints.map(apkKeyHashOrigin)])];
   const config = {
     env: env.NODE_ENV || 'development',
     host: env.HOST || '0.0.0.0',
@@ -16,18 +33,20 @@ export function loadConfig(env = process.env, overrides = {}) {
     publicUrl,
     dbPath: env.EPISTO_DB_PATH || './data/episto.db',
     mediaDir: env.EPISTO_MEDIA_DIR || './data/media',
+    // Behind a proxy, the client address comes from a header. Prefer a header
+    // the proxy sets itself (Render: true-client-ip); otherwise the last
+    // X-Forwarded-For entry, which the proxy appended, is used.
     trustProxy: env.EPISTO_TRUST_PROXY === 'true',
+    clientIpHeader: (env.EPISTO_CLIENT_IP_HEADER || '').toLowerCase(),
     logLevel: env.EPISTO_LOG_LEVEL || 'info',
 
     // WebAuthn / passkeys
     rpId,
     rpName: env.EPISTO_RP_NAME || 'EPISTO',
-    // Exact origins accepted in clientDataJSON. Android apps use
-    // "android:apk-key-hash:<base64url SHA-256 of the signing certificate>".
-    origins: list(env.EPISTO_ORIGINS, [publicUrl]),
+    origins,
     // For /.well-known/assetlinks.json (Digital Asset Links)
-    androidPackage: env.EPISTO_ANDROID_PACKAGE || '',
-    androidCertFingerprints: list(env.EPISTO_ANDROID_CERT_SHA256),
+    androidPackage: env.EPISTO_ANDROID_PACKAGE || (fingerprints.length ? 'app.episto' : ''),
+    androidCertFingerprints: fingerprints,
 
     sessionTtlMs: Number(env.EPISTO_SESSION_TTL_DAYS || 90) * 86_400_000,
     challengeTtlMs: 5 * 60_000,
