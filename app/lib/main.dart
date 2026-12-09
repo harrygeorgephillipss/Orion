@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app/app.dart';
@@ -14,6 +15,8 @@ SemanticsHandle? e2eSemantics;
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // EPISTO's screens are laid out for a phone held upright.
+  unawaited(SystemChrome.setPreferredOrientations(const [DeviceOrientation.portraitUp]));
   if (_e2e) e2eSemantics = SemanticsBinding.instance.ensureSemantics();
   // Errors are logged with a recognisable tag, in release builds too.
   final previous = FlutterError.onError;

@@ -231,45 +231,117 @@ class _IntroViewState extends State<IntroView> with SingleTickerProviderStateMix
     });
   }
 
+  _SlideLayout? _layout;
+
+  /// Where the picture and the words go, the same on every page: the words
+  /// get the height of the longest page and keep one place, the picture
+  /// scales to the space that is left, and the whole sits a little above
+  /// the middle. Measured again only when the size or text scale changes.
+  _SlideLayout _measure(BuildContext context, Size size) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final key = '${size.width.round()}x${size.height.round()}@${scaler.scale(100).round()}';
+    final cached = _layout;
+    if (cached != null && cached.key == key) return cached;
+    final compact = size.height < 430;
+    final base = DefaultTextStyle.of(context).style;
+    final title = base.merge(TextStyle(fontSize: compact ? 22 : 25, fontWeight: FontWeight.w700, letterSpacing: -0.4, height: 1.15));
+    final body = base.merge(TextStyle(fontSize: compact ? 14 : 15, height: 1.45));
+    final textWidth = math.min(size.width - 56, 320.0);
+    double height(String text, TextStyle style) {
+      final tp = TextPainter(text: TextSpan(text: text, style: style), textAlign: TextAlign.center, textDirection: TextDirection.ltr, textScaler: scaler)
+        ..layout(maxWidth: textWidth);
+      final h = tp.height;
+      tp.dispose();
+      return h;
+    }
+
+    var textHeight = 0.0;
+    for (final page in _pages) {
+      textHeight = math.max(textHeight, height(page.title, title) + 10 + height(page.body, body));
+    }
+    textHeight += 2; // rounding between measuring and drawing
+    const gap = 18.0;
+    final art = (size.height - textHeight - gap - 8 - 18).clamp(0.0, 226.0);
+    final free = size.height - (art + gap + textHeight);
+    return _layout = _SlideLayout(
+      key: key,
+      top: math.max(8.0, free * 0.45),
+      scale: art / 226,
+      gap: gap,
+      textWidth: textWidth,
+      textHeight: textHeight,
+      title: title,
+      body: body,
+    );
+  }
+
   Widget _stage(double t, double width) {
-    final children = <Widget>[];
-    for (var k = 0; k < 3; k++) {
-      if (k == _page) {
-        final local = t - _pageAt;
-        final fade = _still ? 1.0 : _seg(local, 0, 0.45, Curves.ease);
-        final slide = _still ? 0.0 : 44.0 * _dir * (1 - _seg(local, 0, 0.6, _ease));
-        final off = _offset;
-        final dim = (1 - off.abs() / (width * 0.9)).clamp(0.25, 1.0);
-        children.add(_Slide(
-          key: ValueKey('page$k'),
-          index: k,
-          t: _still ? 1000 : local,
-          clock: t,
-          opacity: fade * dim,
-          artShift: slide + off,
-          textShift: slide + off * 0.6,
-          username: widget.username,
-        ));
-      } else if (k == _prev && !_still) {
-        final local = t - _pageAt;
-        if (local < 0.6) {
-          final out = _seg(local, 0, 0.45, Curves.ease);
-          final shift = -44.0 * _dir * _seg(local, 0, 0.6, _ease);
+    return LayoutBuilder(builder: (context, box) {
+      final layout = _measure(context, box.biggest);
+      final children = <Widget>[];
+      for (var k = 0; k < 3; k++) {
+        if (k == _page) {
+          final local = t - _pageAt;
+          // The new page fades in just after the old one has faded out, so
+          // two texts never sit on top of each other.
+          final fade = _still ? 1.0 : _seg(local, 0.1, 0.38, Curves.ease);
+          final slide = _still ? 0.0 : 44.0 * _dir * (1 - _seg(local, 0, 0.6, _ease));
+          final off = _offset;
+          final dim = (1 - off.abs() / (width * 0.9)).clamp(0.25, 1.0);
           children.add(_Slide(
             key: ValueKey('page$k'),
             index: k,
-            t: t - _prevAt,
-            clock: t,
-            opacity: 1 - out,
-            artShift: shift,
-            textShift: shift,
+            t: _still ? 1000 : local,
+            layout: layout,
+            opacity: fade * dim,
+            artShift: slide + off,
+            textShift: slide + off * 0.6,
             username: widget.username,
           ));
+        } else if (k == _prev && !_still) {
+          final local = t - _pageAt;
+          if (local < 0.6) {
+            final out = _seg(local, 0, 0.22, Curves.ease);
+            final shift = -44.0 * _dir * _seg(local, 0, 0.6, _ease);
+            children.add(_Slide(
+              key: ValueKey('page$k'),
+              index: k,
+              t: t - _prevAt,
+              layout: layout,
+              opacity: 1 - out,
+              artShift: shift,
+              textShift: shift,
+              username: widget.username,
+            ));
+          }
         }
       }
-    }
-    return Stack(fit: StackFit.expand, children: children);
+      return Stack(fit: StackFit.expand, children: children);
+    });
   }
+}
+
+/// The measured geometry shared by the three pages.
+class _SlideLayout {
+  const _SlideLayout({
+    required this.key,
+    required this.top,
+    required this.scale,
+    required this.gap,
+    required this.textWidth,
+    required this.textHeight,
+    required this.title,
+    required this.body,
+  });
+
+  final String key;
+  final double top;
+  final double scale;
+  final double gap;
+  final double textWidth;
+  final double textHeight;
+  final TextStyle title;
+  final TextStyle body;
 }
 
 /// A soft light behind the mark that rises with it.
@@ -484,15 +556,15 @@ class _Dots extends StatelessWidget {
 const _pages = [
   (
     title: 'No phone number. Ever.',
-    body: 'Pick a username. People can also find you by your permanent Episto ID.',
+    body: 'Pick a username. People can also find you by your permanent Episto\u00a0ID.',
   ),
   (
     title: 'Your screen lock is the password.',
-    body: 'Passkeys mean there’s nothing to leak or forget. Recovery codes keep you in if you lose your phone.',
+    body: 'Passkeys mean there’s nothing to leak or forget. Recovery codes keep you in if you lose your\u00a0phone.',
   ),
   (
     title: 'Interests, not contacts.',
-    body: 'Meet people through what you love, never your address book. Chats, Stories, Notes and Circles in one quiet place.',
+    body: 'Meet people through what you love, never your address book. Chats, Stories, Notes and Circles in one quiet\u00a0place.',
   ),
 ];
 
@@ -501,7 +573,7 @@ class _Slide extends StatelessWidget {
     super.key,
     required this.index,
     required this.t,
-    required this.clock,
+    required this.layout,
     required this.opacity,
     required this.artShift,
     required this.textShift,
@@ -510,11 +582,14 @@ class _Slide extends StatelessWidget {
 
   final int index;
   final double t; // seconds since this page started
-  final double clock; // seconds since the intro started (for loops)
+  final _SlideLayout layout;
   final double opacity;
   final double artShift;
   final double textShift;
   final String? username;
+
+  // Each picture's content, centred in its 250 × 226 box.
+  static const _nudge = [22.0, 24.0, 0.0];
 
   @override
   Widget build(BuildContext context) {
@@ -525,47 +600,61 @@ class _Slide extends StatelessWidget {
       1 => _LockArt(t: t),
       _ => _PeopleArt(t: t),
     };
+    final s = layout.scale;
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0),
-      child: LayoutBuilder(builder: (context, box) {
-        // Small screens: the art shrinks so the words always fit.
-        final scale = ((box.maxHeight - 150) / 226).clamp(0.55, 1.0);
-        return Center(
-          child: SingleChildScrollView(
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: layout.top,
+            left: 0,
+            right: 0,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Transform.translate(
-                  offset: Offset(artShift, 0),
-                  child: SizedBox(
-                    width: 250 * scale,
-                    height: 226 * scale,
-                    child: FittedBox(child: SizedBox(width: 250, height: 226, child: MediaQuery.withNoTextScaling(child: art))),
-                  ),
-                ),
-                const SizedBox(height: 20),
+                if (s > 0.05)
+                  Transform.translate(
+                    offset: Offset(artShift, 0),
+                    child: SizedBox(
+                      width: 250 * s,
+                      height: 226 * s,
+                      child: FittedBox(
+                        alignment: Alignment.topCenter,
+                        child: SizedBox(
+                          width: 250,
+                          height: 226,
+                          // A picture: it keeps its proportions whatever the text size setting.
+                          child: MediaQuery.withNoTextScaling(
+                            child: Transform.translate(offset: Offset(0, _nudge[index]), child: art),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink(),
+                SizedBox(height: s > 0.05 ? layout.gap : 0),
                 Transform.translate(
                   offset: Offset(textShift, 0),
-                  child: Column(
-                    children: [
-                      Text(page.title,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700, letterSpacing: -0.4, height: 1.15, color: p.ink)),
-                      const SizedBox(height: 10),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 300),
-                        child: Text(page.body, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: p.secondary)),
-                      ),
-                    ],
+                  child: ConstrainedBox(
+                    // At least as tall as the longest page, so headings line up.
+                    constraints: BoxConstraints.tightFor(width: layout.textWidth).copyWith(minHeight: layout.textHeight),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(page.title, textAlign: TextAlign.center, style: layout.title.copyWith(color: p.ink)),
+                        const SizedBox(height: 10),
+                        Text(page.body, textAlign: TextAlign.center, style: layout.body.copyWith(color: p.secondary)),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        );
-      }),
+        ],
+      ),
     );
   }
 }
@@ -668,13 +757,7 @@ class _NameArt extends StatelessWidget {
                       child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text.rich(
-                          TextSpan(children: [
-                            for (var c = 0; c < _id.length; c++)
-                              TextSpan(text: _id[c], style: TextStyle(color: c < typed ? p.ink : p.ink.withValues(alpha: 0))),
-                          ]),
-                          style: mono,
-                        ),
+                        Text(_id.substring(0, typed), style: mono.copyWith(color: p.ink)),
                         Opacity(
                           opacity: cursorOn ? 1 : 0,
                           child: Container(width: 2, height: 18, margin: const EdgeInsets.only(left: 2), color: p.ink),
@@ -717,14 +800,12 @@ class _LockArt extends StatelessWidget {
         ),
         Positioned(
           top: 150,
-          left: 0,
-          right: 0,
           // The codes may be a little wider than the picture, as in the model.
-          child: OverflowBox(
-            maxWidth: 420,
+          left: -90,
+          right: -90,
+          child: Center(
             child: Row(
             mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               for (var k = 0; k < 3; k++)
                 Builder(builder: (context) {
