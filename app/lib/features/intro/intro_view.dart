@@ -534,7 +534,11 @@ class _Slide extends StatelessWidget {
               children: [
                 Transform.translate(
                   offset: Offset(artShift, 0),
-                  child: SizedBox(width: 250 * scale, height: 226 * scale, child: FittedBox(child: SizedBox(width: 250, height: 226, child: art))),
+                  child: SizedBox(
+                    width: 250 * scale,
+                    height: 226 * scale,
+                    child: FittedBox(child: SizedBox(width: 250, height: 226, child: MediaQuery.withNoTextScaling(child: art))),
+                  ),
                 ),
                 const SizedBox(height: 20),
                 Transform.translate(
@@ -653,7 +657,11 @@ class _NameArt extends StatelessWidget {
                   children: [
                     Text('Your permanent Episto ID', style: TextStyle(fontSize: 11, color: p.secondary)),
                     const SizedBox(height: 4),
-                    Row(
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text.rich(
                           TextSpan(children: [
@@ -667,6 +675,7 @@ class _NameArt extends StatelessWidget {
                           child: Container(width: 2, height: 18, margin: const EdgeInsets.only(left: 2), color: p.ink),
                         ),
                       ],
+                    ),
                     ),
                   ],
                 ),
@@ -705,7 +714,11 @@ class _LockArt extends StatelessWidget {
           top: 150,
           left: 0,
           right: 0,
-          child: Row(
+          // The codes may be a little wider than the picture, as in the model.
+          child: OverflowBox(
+            maxWidth: 420,
+            child: Row(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               for (var k = 0; k < 3; k++)
@@ -731,6 +744,7 @@ class _LockArt extends StatelessWidget {
                   );
                 }),
             ],
+          ),
           ),
         ),
       ],
