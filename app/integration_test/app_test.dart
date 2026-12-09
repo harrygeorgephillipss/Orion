@@ -1,16 +1,325 @@
+// On-device checks of EPISTO on this phone: the intro, setting up, chatting,
+// every kind of attachment through the real screens, and that everything is
+// kept after the database is closed and opened again. Runs on the Android
+// emulator in CI (.github/workflows/android.yml); tool/grant_loop.sh grants
+// the camera, microphone and notification permissions, so no system dialog
+// interrupts the test.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
 import 'package:episto/app/app.dart';
 import 'package:episto/core/app_state.dart';
+import 'package:episto/core/local/media_store.dart';
+import 'package:episto/core/models.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+final _shotKey = GlobalKey();
+late AppState state;
+
+/// The screen, printed in pieces as "EPISTO-SHOT-PART name index count data"
+/// lines that the CI log keeps intact.
+Future<void> shot(WidgetTester tester, String name) async {
+  await tester.pump();
+  await tester.runAsync(() async {
+    final boundary = _shotKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+    if (boundary == null) return;
+    final image = await boundary.toImage(pixelRatio: 1.5);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (data == null) return;
+    final b64 = base64Encode(data.buffer.asUint8List());
+    const size = 3000;
+    final count = (b64.length / size).ceil();
+    for (var i = 0; i < count; i++) {
+      // ignore: avoid_print
+      print('EPISTO-SHOT-PART $name $i $count ${b64.substring(i * size, math.min(b64.length, (i + 1) * size))}');
+    }
+  });
+}
+
+Future<void> settle(WidgetTester tester, [Duration d = const Duration(milliseconds: 600)]) async {
+  final end = DateTime.now().add(d);
+  while (DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> until(WidgetTester tester, String what, bool Function() ok, {Duration timeout = const Duration(seconds: 25)}) async {
+  final end = DateTime.now().add(timeout);
+  while (!ok()) {
+    if (DateTime.now().isAfter(end)) throw TestFailure('Timed out waiting for: $what');
+    await tester.pump(const Duration(milliseconds: 50));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  await settle(tester, const Duration(milliseconds: 300));
+}
+
+Future<void> granted(Permission p) async {
+  final end = DateTime.now().add(const Duration(seconds: 90));
+  while (!await p.isGranted) {
+    if (DateTime.now().isAfter(end)) throw TestFailure('$p was not granted by tool/grant_loop.sh');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+}
+
+Future<void> tapText(WidgetTester tester, String text) async {
+  await until(tester, text, () => find.text(text).evaluate().isNotEmpty);
+  await tester.tap(find.text(text).first);
+  await settle(tester);
+}
+
+Future<void> tapLabel(WidgetTester tester, String label) async {
+  await until(tester, label, () => find.bySemanticsLabel(label).evaluate().isNotEmpty);
+  await tester.tap(find.bySemanticsLabel(label).last);
+  await settle(tester);
+}
+
+/// A large test photo (2400 × 1800), drawn on the phone.
+Future<String> makePhoto(String name) async {
+  final rec = ui.PictureRecorder();
+  final canvas = Canvas(rec);
+  const w = 2400.0, h = 1800.0;
+  canvas.drawRect(
+    const Rect.fromLTWH(0, 0, w, h),
+    Paint()..shader = ui.Gradient.linear(Offset.zero, const Offset(0, h), [const Color(0xFF1B2A4A), const Color(0xFFF4A261)]),
+  );
+  canvas.drawCircle(const Offset(w * 0.7, h * 0.42), 220, Paint()..color = const Color(0xFFFFE8B0));
+  canvas.drawRect(const Rect.fromLTWH(0, h * 0.62, w, h * 0.38), Paint()..color = const Color(0xFF0E3B4F));
+  final image = await rec.endRecording().toImage(w.toInt(), h.toInt());
+  final png = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/$name');
+  await f.writeAsBytes(png!.buffer.asUint8List(), flush: true);
+  return f.path;
+}
+
+/// Stands in for Android's photo picker and camera app.
+class FakeImagePicker extends ImagePickerPlatform {
+  String? next;
+
+  @override
+  Future<List<XFile>> getMedia({required MediaOptions options}) async => next == null ? <XFile>[] : [XFile(next!)];
+
+  @override
+  Future<XFile?> getImageFromSource({required ImageSource source, ImagePickerOptions options = const ImagePickerOptions()}) async =>
+      next == null ? null : XFile(next!);
+
+  @override
+  Future<LostDataResponse> getLostData() async => LostDataResponse.empty();
+}
+
+/// Stands in for Android's document picker.
+class FakeFilePicker extends FilePicker {
+  FakeFilePicker(this.path, this.name);
+  final String path;
+  final String name;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = false,
+    int compressionQuality = 0,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async =>
+      FilePickerResult([PlatformFile(path: path, name: name, size: File(path).lengthSync())]);
+}
+
+List<ChatMessage> meeraMessages = [];
+
+Future<void> loadMeera(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    meeraMessages = await state.repo.messages('c-meera');
+  });
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final picker = FakeImagePicker();
 
-  testWidgets('starts on the welcome screen', (tester) async {
-    final state = AppState();
-    await tester.pumpWidget(EpistoApp(state: state));
-    await state.bootstrap();
-    await tester.pumpAndSettle();
+  testWidgets('the intro, then setting up on this phone', (tester) async {
+    ImagePickerPlatform.instance = picker;
+    state = AppState();
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await tester.runAsync(state.bootstrap);
+    await settle(tester, const Duration(milliseconds: 1300));
+    await shot(tester, 'intro-brand');
+    await settle(tester, const Duration(seconds: 3));
+    await shot(tester, 'intro-page-1');
+    expect(find.text('No phone number. Ever.'), findsOneWidget);
+
+    await tapText(tester, 'Get started');
+    await until(tester, 'setup screen', () => find.text('Make it yours').evaluate().isNotEmpty);
+    await tester.enterText(find.byType(TextField).at(0), 'Harry');
+    await tester.enterText(find.byType(TextField).at(1), 'harry');
+    await settle(tester);
+    await shot(tester, 'setup');
+    await granted(Permission.notification);
+    await tapText(tester, 'Continue');
+    await until(tester, 'chats', () => state.status == AuthStatus.signedIn && find.text('Meera Pillai').evaluate().isNotEmpty);
+    expect(find.text('On this phone · sample people · nothing is sent'), findsOneWidget);
+    await shot(tester, 'chats');
+  });
+
+  testWidgets('a conversation: send, the reply arrives', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Meera Pillai');
+    await until(tester, 'the chat', () => find.text('Sending the photos tonight.').evaluate().isNotEmpty);
+    await tester.enterText(find.byType(TextField).last, 'Hello from the integration test');
+    await settle(tester, const Duration(milliseconds: 300));
+    await tapLabel(tester, 'Send');
+    await until(tester, 'my message', () => find.text('Hello from the integration test').evaluate().isNotEmpty);
+    await until(tester, 'a reply', () => find.text('Ha, yes!').evaluate().isNotEmpty, timeout: const Duration(seconds: 12));
+    await shot(tester, 'conversation-reply');
+  });
+
+  testWidgets('a photo in standard quality, through the picker and the send screen', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Meera Pillai');
+    picker.next = await tester.runAsync(() => makePhoto('beach.png'));
+    await tapLabel(tester, 'Attach');
+    await shot(tester, 'attach-menu');
+    await tapText(tester, 'Photos and videos');
+    await until(tester, 'the send screen', () => find.text('Standard').evaluate().isNotEmpty);
+    await tester.enterText(find.byType(TextField).last, 'Low tide');
+    await settle(tester);
+    await shot(tester, 'send-photo');
+    await tapLabel(tester, 'Send');
+    await until(tester, 'the photo bubble', () => find.text('Low tide').evaluate().isNotEmpty);
+    await settle(tester, const Duration(seconds: 3));
+    await shot(tester, 'photo-sent');
+    await loadMeera(tester);
+    final photo = meeraMessages.lastWhere((m) => m.body.attachment?.kind == 'photo').body.attachment!;
+    expect(photo.mime, 'image/jpeg');
+    expect(math.max(photo.width!, photo.height!), MediaStore.standardSide);
+    expect(photo.file.startsWith('media/photos/'), isTrue);
+    expect(await tester.runAsync(() => state.repo.media!.fileFor(photo).exists()), isTrue);
+  });
+
+  testWidgets('view once: opened by them, then gone', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Meera Pillai');
+    picker.next = await tester.runAsync(() => makePhoto('once.png'));
+    await tapLabel(tester, 'Attach');
+    await tapText(tester, 'Photos and videos');
+    await until(tester, 'the send screen', () => find.text('Standard').evaluate().isNotEmpty);
+    await tapLabel(tester, 'View once');
+    await tapLabel(tester, 'Send');
+    await until(tester, 'the view-once bubble', () => find.text('View once · not opened yet').evaluate().isNotEmpty);
+    await until(tester, 'opened', () => find.text('Opened').evaluate().isNotEmpty, timeout: const Duration(seconds: 10));
+    await shot(tester, 'view-once-opened');
+    await loadMeera(tester);
+    final once = meeraMessages.lastWhere((m) => m.body.attachment?.viewOnce ?? false).body.attachment!;
+    expect(once.opened, isTrue);
+    expect(await tester.runAsync(() => state.repo.media!.fileFor(once).exists()), isFalse);
+  });
+
+  testWidgets('a document', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Meera Pillai');
+    final path = await tester.runAsync(() async {
+      final dir = await getTemporaryDirectory();
+      final f = File('${dir.path}/Reading list.pdf');
+      await f.writeAsString('%PDF-1.4\n% EPISTO test document\n${'x' * 40000}\n');
+      return f.path;
+    });
+    FilePicker.platform = FakeFilePicker(path!, 'Reading list.pdf');
+    await tapLabel(tester, 'Attach');
+    await tapText(tester, 'Document');
+    await until(tester, 'the document bubble', () => find.text('Reading list.pdf').evaluate().isNotEmpty);
+    await settle(tester, const Duration(seconds: 2));
+    await tester.tap(find.text('Reading list.pdf').first);
+    await until(tester, 'document actions', () => find.text('Open with…').evaluate().isNotEmpty);
+    await shot(tester, 'document-actions');
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+  });
+
+  testWidgets('a voice message: record, send, play', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Meera Pillai');
+    await tester.runAsync(() => granted(Permission.microphone));
+    await tapLabel(tester, 'Record a voice message');
+    await until(tester, 'recording', () => find.bySemanticsLabel('Send voice message').evaluate().isNotEmpty);
+    await settle(tester, const Duration(milliseconds: 2500));
+    await shot(tester, 'recording');
+    await tapLabel(tester, 'Send voice message');
+    await until(tester, 'the voice bubble', () => find.bySemanticsLabel('Play voice message').evaluate().isNotEmpty);
+    await settle(tester, const Duration(seconds: 1));
+    await tapLabel(tester, 'Play voice message');
+    await until(tester, 'playing', () => find.bySemanticsLabel('Pause voice message').evaluate().isNotEmpty, timeout: const Duration(seconds: 10));
+    await shot(tester, 'voice-playing');
+    await loadMeera(tester);
+    final voice = meeraMessages.lastWhere((m) => m.body.attachment?.kind == 'voice').body.attachment!;
+    expect(voice.durationMs, greaterThan(1500));
+    expect(voice.waveform, isNotEmpty);
+  });
+
+  testWidgets('settings: permissions and storage', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Profile');
+    await until(tester, 'profile', () => find.byTooltip('Settings').evaluate().isNotEmpty || find.text('Settings').evaluate().isNotEmpty);
+    if (find.byTooltip('Settings').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('Settings').first);
+    } else {
+      await tester.tap(find.text('Settings').first);
+    }
+    await settle(tester);
+    await tapText(tester, 'Permissions');
+    await until(tester, 'statuses', () => find.text('Allowed').evaluate().length >= 3);
+    await shot(tester, 'permissions');
+    await tester.pageBack();
+    await settle(tester);
+    await tapText(tester, 'Storage');
+    await until(tester, 'usage', () => find.text('used by EPISTO on this phone').evaluate().isNotEmpty);
+    await shot(tester, 'storage');
+  });
+
+  testWidgets('everything is kept when EPISTO is closed and opened again', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    // Leaving closes the database; starting again reads it from storage.
+    await tester.runAsync(() => state.signOut());
+    expect(state.hasRepo, isFalse);
+    final resumed = await tester.runAsync(state.resumeOnPhone);
+    expect(resumed, isTrue);
+    await loadMeera(tester);
+    expect(meeraMessages.map((m) => m.body.text), containsAll(['Hello from the integration test', 'Low tide']));
+    expect(meeraMessages.where((m) => m.body.attachment?.kind == 'voice'), isNotEmpty);
+    expect(meeraMessages.where((m) => m.body.attachment?.kind == 'file'), isNotEmpty);
+    expect(state.me!.account.username, 'harry');
+  });
+
+  testWidgets('erasing removes the database and the files', (tester) async {
+    final media = state.repo.media!;
+    await tester.runAsync(state.eraseOnPhone);
     expect(state.status, AuthStatus.signedOut);
+    expect(await tester.runAsync(() => Directory('${media.root.path}/media').exists()), isFalse);
+    final again = await tester.runAsync(state.resumeOnPhone);
+    expect(again, isFalse);
   });
 }

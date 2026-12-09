@@ -10,13 +10,22 @@ class SessionStore {
   static const _device = 'episto.deviceId';
   static const _server = 'episto.server';
   static const _theme = 'episto.theme';
-  static const _demo = 'episto.demo';
+  static const _local = 'episto.local';
+  static const _previews = 'episto.previews';
+  static const _capture = 'episto.pendingCapture';
 
   Future<String?> token() => _read(_token);
   Future<String?> deviceId() => _read(_device);
   Future<String?> server() => _read(_server);
   Future<String?> theme() => _read(_theme);
-  Future<bool> demo() async => (await _read(_demo)) == '1';
+  /// EPISTO runs on this phone only (no server account).
+  Future<bool> local() async => (await _read(_local)) == '1';
+
+  /// Notifications show who wrote and what they said (off by default).
+  Future<bool> previews() async => (await _read(_previews)) == '1';
+
+  /// What the camera was opened for, in case Android closes EPISTO meanwhile.
+  Future<String?> pendingCapture() => _read(_capture);
 
   Future<void> saveSession({required String token, required String deviceId}) async {
     await _s.write(key: _token, value: token);
@@ -29,7 +38,19 @@ class SessionStore {
 
   Future<void> setServer(String url) => _s.write(key: _server, value: url);
   Future<void> setTheme(String mode) => _s.write(key: _theme, value: mode);
-  Future<void> setDemo(bool on) => on ? _s.write(key: _demo, value: '1') : _s.delete(key: _demo);
+  Future<void> setLocal(bool on) => on ? _s.write(key: _local, value: '1') : _s.delete(key: _local);
+  Future<void> setPreviews(bool on) => on ? _s.write(key: _previews, value: '1') : _s.delete(key: _previews);
+  Future<void> setPendingCapture(String? value) async {
+    try {
+      if (value == null) {
+        await _s.delete(key: _capture);
+      } else {
+        await _s.write(key: _capture, value: value);
+      }
+    } catch (_) {
+      // Only a convenience: losing it loses nothing else.
+    }
+  }
 
   Future<String?> _read(String key) async {
     try {

@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import 'api_client.dart';
+import 'local/media_store.dart';
 import 'models.dart';
 import 'passkey_service.dart';
 import 'realtime.dart';
@@ -26,7 +28,7 @@ class ApiRepository implements Repository {
   void start() => link.connect();
 
   @override
-  bool get isDemo => false;
+  bool get isLocal => false;
   @override
   String get myId => _myId;
   @override
@@ -37,6 +39,12 @@ class ApiRepository implements Repository {
   String mediaUrl(String mediaId) => api.mediaUrl(mediaId);
   @override
   Map<String, String> get mediaHeaders => api.authHeaders;
+  @override
+  ImageProvider? mediaImage(String mediaId) => NetworkImage(api.mediaUrl(mediaId), headers: api.authHeaders);
+  @override
+  MediaStore? get media => null;
+  @override
+  Future<void> viewOnceOpened(String conversationId, String messageId) async {}
 
   void remember(ChatMessage m) {
     if (!m.isVisible) return;
@@ -123,6 +131,9 @@ class ApiRepository implements Repository {
 
   @override
   Future<ChatMessage> send(String conversationId, MessageBody body, String clientMsgId) async {
+    if (body.attachment != null) {
+      throw StateError('Attachments need encrypted media upload, which this build does not have yet.');
+    }
     final res = await api.post('/v1/conversations/$conversationId/messages', {
       'clientMsgId': clientMsgId,
       'kind': 'application',

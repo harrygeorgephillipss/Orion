@@ -154,6 +154,13 @@ jobs:
             echo "::error::A permission EPISTO does not need (or Play Protect treats as high-risk) is declared."; exit 1
           fi
 
+      # The same code with the accessibility tree always on, so tool/e2e.sh
+      # can find buttons by their labels. Never published.
+      - name: Build the end-to-end check APK
+        run: |
+          flutter build apk --release --build-number=${{ github.run_number }} --dart-define=EPISTO_E2E=true
+          cp build/app/outputs/flutter-apk/app-release.apk e2e.apk
+
       - name: Passkey settings for this build
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -177,8 +184,9 @@ jobs:
           disable-animations: true
           working-directory: app
           script: |
-            bash tool/e2e.sh resigned.apk; echo "$?" > e2e-status.txt
+            bash tool/e2e.sh resigned.apk e2e.apk; echo "$?" > e2e-status.txt
             adb uninstall app.episto || true
+            nohup bash tool/grant_loop.sh > /dev/null 2>&1 &
             flutter test integration_test --reporter expanded
             test "$(cat e2e-status.txt)" = "0" || (echo "::error::The release APK end-to-end check failed (see EPISTO-SHOT screenshots and E2E-FAIL lines above)." && exit 1)
 

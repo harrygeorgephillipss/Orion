@@ -4,12 +4,18 @@
 # phone, chat, then close and reopen the app to check that everything was
 # kept. Screenshots are printed as "EPISTO-SHOT <name> <base64>" lines.
 #
-#   tool/e2e.sh path/to/app.apk
+#   tool/e2e.sh delivered.apk e2e.apk
+#
+# delivered.apk is the build people install: it is installed, updated in
+# place and opened, and the intro is captured. e2e.apk is the same code built
+# with the accessibility tree always on (EPISTO_E2E), so this script can find
+# buttons by their labels; it is used for everything after the intro.
 #
 # Exits non-zero when the app crashes or any step fails (each failure is
 # printed as an "E2E-FAIL" line); the remaining steps still run.
 set -u
 APK="$1"
+E2E="$2"
 PKG=app.episto
 fails=0
 step() {
@@ -36,7 +42,7 @@ adb shell settings put global window_animation_scale 1
 adb shell settings put global animator_duration_scale 1
 adb logcat -c
 
-# 1. First launch: the animated intro, captured every 0.4 s.
+# 1. First launch of the delivered build: the animated intro, every 0.4 s.
 adb shell am start -n "$PKG/.MainActivity"
 for i in $(seq -w 1 16); do
   adb exec-out screencap -p > "intro-$i.png"
@@ -44,13 +50,24 @@ for i in $(seq -w 1 16); do
 done
 sleep 2
 alive "after launch" || exit 1
-drive shot intro-carousel
+adb exec-out screencap -p > intro-carousel.png
+sleep 5.6
+adb exec-out screencap -p > intro-page-2.png
+alive "during the intro" || exit 1
+adb uninstall "$PKG" > /dev/null
+
+# The same code with labels exposed, for the steps that need taps.
+adb install "$E2E" || { echo "E2E-FAIL: install the e2e build"; exit 1; }
+adb logcat -c
+adb shell am start -n "$PKG/.MainActivity"
+sleep 3
 
 # 2. Set up on this phone.
-step drive tap "Get started"
+step drive tap "Get started" 20
 drive shot setup
 step drive field 0 "Harry"
 step drive field 1 "harry"
+drive hidekb
 step drive tap "Continue"
 sleep 1
 drive shot notifications-ask
@@ -73,6 +90,7 @@ drive shot conversation-reply
 step drive wait "Hello from the emulator" 5
 
 # 4. The attachment menu.
+drive hidekb
 step drive tap "Attach"
 sleep 1
 drive shot attach-menu
@@ -84,9 +102,11 @@ step drive back
 step drive tap "Profile"
 step drive tap "Settings"
 drive shot settings
+step drive scrollto "Permissions"
 step drive tap "Permissions"
 drive shot permissions
 drive back
+step drive scrollto "Storage"
 step drive tap "Storage"
 drive shot storage
 drive back

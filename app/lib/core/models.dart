@@ -33,6 +33,14 @@ class PublicAccount {
       avatarMediaId: jStrN(j['avatarMediaId']),
     );
   }
+
+  Json toJson() => {
+        'id': id,
+        'epistoId': epistoId,
+        'username': username,
+        'displayName': displayName,
+        if (avatarMediaId != null) 'avatarMediaId': avatarMediaId,
+      };
 }
 
 class Privacy {
@@ -112,6 +120,14 @@ class Me {
     );
   }
 
+  Json toJson() => {
+        'account': {...account.toJson(), 'bio': bio},
+        'privacy': privacy.toJson(),
+        'interests': interests,
+        'deviceId': deviceId,
+        'scope': scope,
+      };
+
   Me copyWith({PublicAccount? account, String? bio, Privacy? privacy, List<String>? interests}) => Me(
         account: account ?? this.account,
         bio: bio ?? this.bio,
@@ -140,6 +156,14 @@ class Member {
       readSeq: jIntN(j['readSeq']),
     );
   }
+
+  Json toJson() => {
+        'account': account.toJson(),
+        'role': role,
+        'state': state,
+        'deliveredSeq': deliveredSeq,
+        'readSeq': readSeq,
+      };
 
   Member copyWith({int? deliveredSeq, int? readSeq}) =>
       Member(account: account, role: role, state: state, deliveredSeq: deliveredSeq ?? this.deliveredSeq, readSeq: readSeq ?? this.readSeq);
@@ -224,7 +248,28 @@ class Conversation {
     );
   }
 
-  Conversation copyWith({int? lastSeq, DateTime? lastMessageAt, String? lastSenderId, int? unread, List<Member>? members, String? preview, String? myState, int? myReadSeq}) =>
+  Json toJson() => {
+        'id': id,
+        'type': type,
+        'title': title,
+        'description': description,
+        'lastSeq': lastSeq,
+        'lastMessageAt': lastMessageAt?.millisecondsSinceEpoch,
+        'lastSenderId': lastSenderId,
+        'unread': unread,
+        'members': [for (final m in members) m.toJson()],
+        'me': {
+          'role': myRole,
+          'state': myState,
+          'readSeq': myReadSeq,
+          'archived': archived,
+          'mutedUntil': mutedUntil?.millisecondsSinceEpoch,
+        },
+        'disappearSeconds': disappearSeconds,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+      };
+
+  Conversation copyWith({int? lastSeq, DateTime? lastMessageAt, String? lastSenderId, int? unread, List<Member>? members, String? preview, String? myState, int? myReadSeq, bool? archived}) =>
       Conversation(
         id: id,
         type: type,
@@ -238,7 +283,7 @@ class Conversation {
         myRole: myRole,
         myState: myState ?? this.myState,
         myReadSeq: myReadSeq ?? this.myReadSeq,
-        archived: archived,
+        archived: archived ?? this.archived,
         mutedUntil: mutedUntil,
         disappearSeconds: disappearSeconds,
         createdAt: createdAt,
@@ -246,17 +291,136 @@ class Conversation {
       );
 }
 
+/// A file sent in a chat: a photo, video, voice note or document.
+///
+/// On this phone the file is kept in the app's private storage; [file] is its
+/// path relative to the app's documents folder (or an absolute path while a
+/// picked file is still being saved). [viewOnce] media can be opened once,
+/// then the file is deleted and only [openedAt] remains.
+class Attachment {
+  const Attachment({
+    required this.id,
+    required this.kind,
+    required this.file,
+    required this.name,
+    required this.mime,
+    required this.size,
+    this.width,
+    this.height,
+    this.durationMs,
+    this.waveform = const [],
+    this.viewOnce = false,
+    this.full = false,
+    this.openedAt,
+  });
+
+  final String id;
+  final String kind; // photo | video | voice | file
+  final String file;
+  final String name;
+  final String mime;
+  final int size;
+  final int? width;
+  final int? height;
+  final int? durationMs;
+  final List<double> waveform; // 0..1 levels, for voice notes
+  final bool viewOnce;
+  final bool full; // sent in full quality (photos)
+  final DateTime? openedAt; // view-once media that has been opened
+
+  bool get isVisual => kind == 'photo' || kind == 'video';
+  bool get opened => openedAt != null;
+  double? get aspect => (width != null && height != null && width! > 0 && height! > 0) ? width! / height! : null;
+
+  String get extension {
+    final dot = name.lastIndexOf('.');
+    return dot < 0 || dot == name.length - 1 ? '' : name.substring(dot + 1).toUpperCase();
+  }
+
+  Json toJson() => {
+        'id': id,
+        'kind': kind,
+        'file': file,
+        'name': name,
+        'mime': mime,
+        'size': size,
+        if (width != null) 'w': width,
+        if (height != null) 'h': height,
+        if (durationMs != null) 'ms': durationMs,
+        if (waveform.isNotEmpty) 'wave': [for (final v in waveform) (v * 100).round()],
+        if (viewOnce) 'once': true,
+        if (full) 'full': true,
+        if (openedAt != null) 'openedAt': openedAt!.millisecondsSinceEpoch,
+      };
+
+  factory Attachment.fromJson(Object? raw) {
+    final j = jMap(raw);
+    final wave = j['wave'];
+    return Attachment(
+      id: jStr(j['id']),
+      kind: jStr(j['kind'], 'file'),
+      file: jStr(j['file']),
+      name: jStr(j['name'], 'File'),
+      mime: jStr(j['mime'], 'application/octet-stream'),
+      size: jInt(j['size']),
+      width: jIntN(j['w']),
+      height: jIntN(j['h']),
+      durationMs: jIntN(j['ms']),
+      waveform: wave is List ? [for (final v in wave) (jInt(v) / 100).clamp(0.0, 1.0).toDouble()] : const [],
+      viewOnce: jBool(j['once']),
+      full: jBool(j['full']),
+      openedAt: jTimeN(j['openedAt']),
+    );
+  }
+
+  Attachment copyWith({String? file, int? size, int? width, int? height, DateTime? openedAt}) => Attachment(
+        id: id,
+        kind: kind,
+        file: file ?? this.file,
+        name: name,
+        mime: mime,
+        size: size ?? this.size,
+        width: width ?? this.width,
+        height: height ?? this.height,
+        durationMs: durationMs,
+        waveform: waveform,
+        viewOnce: viewOnce,
+        full: full,
+        openedAt: openedAt ?? this.openedAt,
+      );
+}
+
 /// The decrypted content of a message. In this build it travels in the
 /// clearly labelled "dev-plain-v0" envelope; the MLS client will carry the
 /// same structure encrypted.
 class MessageBody {
-  const MessageBody({required this.kind, this.text = '', this.replyToId, this.replyPreview, this.storyId, this.noteId});
-  final String kind; // text | deleted | unreadable
-  final String text;
+  const MessageBody({required this.kind, this.text = '', this.replyToId, this.replyPreview, this.storyId, this.noteId, this.attachment});
+  final String kind; // text | photo | video | voice | file | deleted | unreadable
+  final String text; // the message, or a photo or video caption
   final String? replyToId;
   final String? replyPreview;
   final String? storyId;
   final String? noteId;
+  final Attachment? attachment;
+
+  bool get hasAttachment => attachment != null;
+
+  /// One line for chat lists, notifications and reply previews.
+  String get summary {
+    final a = attachment;
+    if (a == null) return text;
+    final once = a.viewOnce ? ' (view once)' : '';
+    switch (a.kind) {
+      case 'photo':
+        return text.isNotEmpty && !a.viewOnce ? 'Photo: $text' : 'Photo$once';
+      case 'video':
+        return text.isNotEmpty && !a.viewOnce ? 'Video: $text' : 'Video$once';
+      case 'voice':
+        return 'Voice message (${formatDuration(Duration(milliseconds: a.durationMs ?? 0))})';
+      default:
+        return 'Document: ${a.name}';
+    }
+  }
 
   Json toJson() => {
         'v': 1,
@@ -266,9 +430,13 @@ class MessageBody {
         if (replyPreview != null) 'replyPreview': replyPreview,
         if (storyId != null) 'storyId': storyId,
         if (noteId != null) 'noteId': noteId,
+        if (attachment != null) 'att': attachment!.toJson(),
       };
 
   String encode() => base64Encode(utf8.encode(jsonEncode(toJson())));
+
+  MessageBody withAttachment(Attachment a) =>
+      MessageBody(kind: kind, text: text, replyToId: replyToId, replyPreview: replyPreview, storyId: storyId, noteId: noteId, attachment: a);
 
   static MessageBody decode(String scheme, String? ciphertext, bool deleted) {
     if (deleted || ciphertext == null) return const MessageBody(kind: 'deleted', text: 'This message was deleted');
@@ -284,11 +452,29 @@ class MessageBody {
         replyPreview: jStrN(j['replyPreview']),
         storyId: jStrN(j['storyId']),
         noteId: jStrN(j['noteId']),
+        attachment: j['att'] is Map ? Attachment.fromJson(j['att']) : null,
       );
     } catch (_) {
       return const MessageBody(kind: 'unreadable', text: 'Message could not be read');
     }
   }
+}
+
+/// 0:07, 1:05, 1:02:03.
+String formatDuration(Duration d) {
+  final s = d.inSeconds;
+  final h = s ~/ 3600;
+  final m = (s % 3600) ~/ 60;
+  final sec = (s % 60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:$sec' : '$m:$sec';
+}
+
+/// 820 KB, 4.2 MB.
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
+  if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
 enum SendState { pending, sent, failed }
@@ -340,6 +526,19 @@ class ChatMessage {
     );
   }
 
+  Json toJson() => {
+        'id': id,
+        'conversationId': conversationId,
+        'seq': seq,
+        'senderId': senderId,
+        'clientMsgId': clientMsgId,
+        'kind': kind,
+        'scheme': scheme,
+        'ciphertext': deleted ? null : body.encode(),
+        'deleted': deleted,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+      };
+
   ChatMessage copyWith({SendState? sendState, bool? deleted, MessageBody? body}) => ChatMessage(
         id: id,
         conversationId: conversationId,
@@ -381,6 +580,18 @@ class Note {
       pinned: jBool(j['pinned']),
     );
   }
+
+  Json toJson() => {
+        'id': id,
+        'ownerId': ownerId,
+        'text': text,
+        if (emoji != null) 'emoji': emoji,
+        if (prompt != null) 'prompt': prompt,
+        'audience': audience,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        if (expiresAt != null) 'expiresAt': expiresAt!.millisecondsSinceEpoch,
+        'pinned': pinned,
+      };
 }
 
 class NoteItem {
@@ -393,6 +604,8 @@ class NoteItem {
     final j = jMap(raw);
     return NoteItem(owner: PublicAccount.fromJson(j['owner']), isMe: jBool(j['isMe']), note: Note.fromJson(j['note']));
   }
+
+  Json toJson() => {'owner': owner.toJson(), 'isMe': isMe, 'note': note.toJson()};
 }
 
 class StoryPoll {
@@ -412,6 +625,13 @@ class StoryPoll {
       myVote: jIntN(j['myVote']),
     );
   }
+
+  Json toJson() => {
+        'question': question,
+        'options': options,
+        if (counts != null) 'counts': counts,
+        if (myVote != null) 'myVote': myVote,
+      };
 }
 
 class Story {
@@ -473,6 +693,43 @@ class Story {
       viewCount: jIntN(j['viewCount']),
     );
   }
+
+  Json toJson() => {
+        'id': id,
+        'ownerId': ownerId,
+        'kind': kind,
+        if (mediaId != null) 'mediaId': mediaId,
+        if (text != null) 'text': text,
+        'style': {'background': background, 'font': font},
+        if (caption != null) 'caption': caption,
+        'audience': audience,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        'expiresAt': expiresAt.millisecondsSinceEpoch,
+        'viewed': viewed,
+        if (myReaction != null) 'myReaction': myReaction,
+        if (poll != null) 'poll': poll!.toJson(),
+        'allowReplies': allowReplies,
+        if (viewCount != null) 'viewCount': viewCount,
+      };
+
+  Story copyWith({bool? viewed, String? myReaction, StoryPoll? poll, int? viewCount}) => Story(
+        id: id,
+        ownerId: ownerId,
+        kind: kind,
+        mediaId: mediaId,
+        text: text,
+        background: background,
+        font: font,
+        caption: caption,
+        audience: audience,
+        createdAt: createdAt,
+        expiresAt: expiresAt,
+        viewed: viewed ?? this.viewed,
+        myReaction: myReaction ?? this.myReaction,
+        poll: poll ?? this.poll,
+        allowReplies: allowReplies,
+        viewCount: viewCount ?? this.viewCount,
+      );
 }
 
 class StoryGroup {
@@ -539,6 +796,8 @@ class CircleChannel {
     final j = jMap(raw);
     return CircleChannel(id: jStr(j['id']), name: jStr(j['name']), kind: jStr(j['kind'], 'discussion'));
   }
+
+  Json toJson() => {'id': id, 'name': name, 'kind': kind};
 }
 
 class Circle {
@@ -588,6 +847,33 @@ class Circle {
       reasons: jStrList(j['reasons']),
     );
   }
+
+  Json toJson() => {
+        'id': id,
+        'slug': slug,
+        'name': name,
+        'description': description,
+        'visibility': visibility,
+        'memberCount': memberCount,
+        'interests': interests,
+        'me': myState == null ? null : {'role': myRole, 'state': myState},
+        'channels': [for (final c in channels) c.toJson()],
+        'reasons': reasons,
+      };
+
+  Circle copyWith({int? memberCount, String? myRole, String? myState, bool clearMembership = false}) => Circle(
+        id: id,
+        slug: slug,
+        name: name,
+        description: description,
+        visibility: visibility,
+        memberCount: memberCount ?? this.memberCount,
+        interests: interests,
+        myRole: clearMembership ? null : (myRole ?? this.myRole),
+        myState: clearMembership ? null : (myState ?? this.myState),
+        channels: channels,
+        reasons: reasons,
+      );
 }
 
 class Reaction {
@@ -600,6 +886,8 @@ class Reaction {
     final j = jMap(raw);
     return Reaction(emoji: jStr(j['emoji']), count: jInt(j['count']), mine: jBool(j['mine']));
   }
+
+  Json toJson() => {'emoji': emoji, 'count': count, 'mine': mine};
 }
 
 class CirclePost {
@@ -642,6 +930,32 @@ class CirclePost {
       parentId: jStrN(j['parentId']),
     );
   }
+
+  Json toJson() => {
+        'id': id,
+        'channelId': channelId,
+        if (author != null) 'author': author!.toJson(),
+        'body': body,
+        'createdAt': createdAt.millisecondsSinceEpoch,
+        'replyCount': replyCount,
+        'reactions': [for (final r in reactions) r.toJson()],
+        'pinned': pinned,
+        'deleted': deleted,
+        if (parentId != null) 'parentId': parentId,
+      };
+
+  CirclePost withReactions(List<Reaction> next) => CirclePost(
+        id: id,
+        channelId: channelId,
+        author: author,
+        body: body,
+        createdAt: createdAt,
+        replyCount: replyCount,
+        reactions: next,
+        pinned: pinned,
+        deleted: deleted,
+        parentId: parentId,
+      );
 }
 
 class Profile {

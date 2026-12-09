@@ -177,7 +177,14 @@ class EpIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
-    return IconButton(
+    // The label is the button's name for screen readers (not only a tooltip).
+    return Semantics(
+      label: label,
+      button: true,
+      enabled: onPressed != null,
+      onTap: onPressed,
+      excludeSemantics: true,
+      child: IconButton(
       tooltip: label,
       onPressed: onPressed,
       style: IconButton.styleFrom(
@@ -185,6 +192,7 @@ class EpIconButton extends StatelessWidget {
         minimumSize: const Size(EpSize.touch, EpSize.touch),
       ),
       icon: Icon(icon, color: color ?? p.ink, size: 23),
+      ),
     );
   }
 }
@@ -276,9 +284,9 @@ class EpNotice extends StatelessWidget {
   }
 }
 
-/// A full-width banner shown while the app runs on sample data.
-class DemoBanner extends StatelessWidget {
-  const DemoBanner({super.key});
+/// A slim banner shown while EPISTO runs on this phone with sample people.
+class LocalBanner extends StatelessWidget {
+  const LocalBanner({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -286,9 +294,9 @@ class DemoBanner extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: p.raised,
-      padding: const EdgeInsets.symmetric(horizontal: EpSpace.l, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: EpSpace.l, vertical: 4),
       child: Text(
-        'Demo mode — sample data on this phone only. Nothing is sent.',
+        'On this phone · sample people · nothing is sent',
         textAlign: TextAlign.center,
         style: EpType.caption.copyWith(color: p.tertiary),
       ),

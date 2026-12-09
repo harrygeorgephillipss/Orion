@@ -15,7 +15,9 @@ import '../features/circles/circles_screen.dart';
 import '../features/discover/discover_screen.dart';
 import '../features/discover/requests_screen.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/settings/permissions_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/storage_screen.dart';
 import '../features/stories/create_story_screen.dart';
 import '../features/stories/stories_screen.dart';
 import '../features/stories/story_viewer.dart';
@@ -25,6 +27,8 @@ GoRouter buildRouter(AppState state) {
   return GoRouter(
     initialLocation: '/chats',
     refreshListenable: state,
+    // A link to a page that does not exist (or no longer does) opens Chats.
+    onException: (context, s, router) => router.go('/chats'),
     redirect: (context, s) {
       final loc = s.matchedLocation;
       final atWelcome = loc.startsWith('/welcome');
@@ -46,8 +50,20 @@ GoRouter buildRouter(AppState state) {
       GoRoute(path: '/splash', builder: (c, s) => const SplashScreen()),
       GoRoute(
         path: '/welcome',
-        builder: (c, s) => const WelcomeScreen(),
-        routes: [GoRoute(path: 'recover', builder: (c, s) => const RecoverScreen())],
+        pageBuilder: (c, s) => NoTransitionPage<void>(key: s.pageKey, child: const WelcomeScreen()),
+        routes: [
+          GoRoute(path: 'recover', builder: (c, s) => const RecoverScreen()),
+          GoRoute(path: 'setup', builder: (c, s) => const SetupScreen()),
+          GoRoute(path: 'create', builder: (c, s) => const CreateAccountScreen()),
+        ],
+      ),
+      GoRoute(
+        path: '/intro',
+        pageBuilder: (c, s) => CustomTransitionPage<void>(
+          key: s.pageKey,
+          transitionsBuilder: (context, animation, secondary, child) => FadeTransition(opacity: animation, child: child),
+          child: const IntroPreviewScreen(),
+        ),
       ),
       GoRoute(path: '/recovery-codes', builder: (c, s) => const RecoveryCodesScreen()),
       StatefulShellRoute.indexedStack(
@@ -81,6 +97,8 @@ GoRouter buildRouter(AppState state) {
       GoRoute(path: '/u/:handle', builder: (c, s) => ProfileScreen(handle: s.pathParameters['handle'])),
       GoRoute(path: '/requests', builder: (c, s) => const RequestsScreen()),
       GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
+      GoRoute(path: '/settings/permissions', builder: (c, s) => const PermissionsScreen()),
+      GoRoute(path: '/settings/storage', builder: (c, s) => const StorageScreen()),
       GoRoute(path: '/edit-profile', builder: (c, s) => const EditProfileScreen()),
       GoRoute(path: '/calls', builder: (c, s) => const CallsScreen()),
     ],

@@ -1,16 +1,25 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../../core/app_state.dart';
+import '../../core/local/media_store.dart';
 import '../../core/models.dart';
+import '../../core/permissions.dart';
 import '../../core/repository.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
+import 'media_widgets.dart';
 
 enum _Tick { pending, sent, delivered, read, failed }
 
@@ -41,26 +50,47 @@ class _ConversationScreenState extends State<ConversationScreen> {
   final _scroll = ScrollController();
   StreamSubscription<RealtimeEvent>? _sub;
 
+  // Attachments: saving progress per message, and what to retry if saving fails.
+  final _picker = ImagePicker();
+  final Map<String, ValueNotifier<double>> _progress = {};
+  final Map<String, Future<Attachment> Function(void Function(double))> _retrySave = {};
+  final _attachKey = GlobalKey();
+  final _voice = VoicePlayback();
+  _Recording? _rec;
+  late final AppState _app;
+
   static const _pendingBase = 1 << 50;
 
   @override
   void initState() {
     super.initState();
-    _repo = AppScope.read(context).repo;
+    _app = AppScope.read(context);
+    _repo = _app.repo;
+    _app.chatOpened(widget.conversationId);
     _sub = _repo.events.listen(_onEvent);
     _scroll.addListener(_onScroll);
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _resumeCapture());
   }
 
   @override
   void dispose() {
+    if (_app.openConversationId == widget.conversationId) _app.chatOpened(null);
     _sub?.cancel();
     _typingClear?.cancel();
     if (_text.text.isNotEmpty) _repo.typing(widget.conversationId, false);
     _text.dispose();
     _scroll.dispose();
+    _voice.dispose();
+    final rec = _rec;
+    if (rec != null) unawaited(rec.cancel());
+    for (final n in _progress.values) {
+      n.dispose();
+    }
     super.dispose();
   }
+
+  MediaStore? get _media => _repo.media;
 
   String get _myId => _repo.myId;
 
@@ -152,6 +182,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
           _markRead();
         }
       }
+      case 'message.updated': {
+        final m = ChatMessage.fromJson(d);
+        setState(() {
+          final i = _messages.indexWhere((x) => x.id == m.id);
+          if (i >= 0) _messages[i] = m;
+        });
+      }
       case 'message.deleted': {
         final id = jStr(d['messageId']);
         setState(() {
@@ -227,7 +264,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       kind: 'text',
       text: text,
       replyToId: reply?.id,
-      replyPreview: reply == null ? null : _clip(reply.body.text, 80),
+      replyPreview: reply == null ? null : _clip(reply.body.summary, 80),
     );
     final clientMsgId = newClientMsgId();
     final pending = ChatMessage(
@@ -255,13 +292,38 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   Future<void> _deliver(ChatMessage pending) async {
     try {
-      final saved = await _repo.send(widget.conversationId, pending.body, pending.clientMsgId);
+      var body = pending.body;
+      final save = _retrySave[pending.clientMsgId];
+      if (save != null) {
+        final progress = _progress.putIfAbsent(pending.clientMsgId, () => ValueNotifier<double>(0));
+        progress.value = 0.02;
+        final a = await save((v) {
+          if (mounted) progress.value = 0.02 + 0.93 * v;
+        });
+        body = body.withAttachment(a);
+        _retrySave.remove(pending.clientMsgId);
+        // A retry after this point sends the saved file, without saving it again.
+        if (mounted) {
+          setState(() {
+            final i = _messages.indexWhere((m) => m.clientMsgId == pending.clientMsgId);
+            if (i >= 0) _messages[i] = _messages[i].copyWith(body: body);
+          });
+        }
+        if (mounted) {
+          progress.value = 1;
+          // Let the ring finish before the bubble settles.
+          await Future<void>.delayed(const Duration(milliseconds: 420));
+        }
+      }
+      final saved = await _repo.send(widget.conversationId, body, pending.clientMsgId);
       if (!mounted) return;
       setState(() {
         _messages.removeWhere((m) => m.clientMsgId == pending.clientMsgId && m.senderId == _myId);
         if (!_messages.any((m) => m.id == saved.id)) _messages.add(saved);
         _conv = _conv?.copyWith(lastSeq: math.max(_conv!.lastSeq, saved.seq));
       });
+      final ring = _progress.remove(pending.clientMsgId);
+      if (ring != null) WidgetsBinding.instance.addPostFrameCallback((_) => ring.dispose());
       _lastReadSent = math.max(_lastReadSent, saved.seq);
     } catch (e) {
       if (!mounted) return;
@@ -280,11 +342,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   void _retry(ChatMessage m) {
-    setState(() {
-      final i = _messages.indexWhere((x) => x.clientMsgId == m.clientMsgId);
-      if (i >= 0) _messages[i] = _messages[i].copyWith(sendState: SendState.pending);
-    });
-    _deliver(m);
+    final i = _messages.indexWhere((x) => x.clientMsgId == m.clientMsgId);
+    if (i < 0) return;
+    final next = _messages[i].copyWith(sendState: SendState.pending);
+    setState(() => _messages[i] = next);
+    _deliver(next);
   }
 
   _Tick _tickFor(ChatMessage m) {
@@ -323,8 +385,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Encryption status'),
         content: Text(
-          _repo.isDemo
-              ? 'This is demo mode: messages stay on this phone and are never sent.'
+          _repo.isLocal
+              ? 'EPISTO is running on this phone only. The people here are samples: messages, photos, voice messages and files stay on this phone and are never sent.'
               : 'This development build sends messages in a labelled development envelope that the server can technically read. '
                   'End-to-end encryption (MLS) is designed and the server side is built, but the app does not use it yet. '
                   'Production servers refuse these messages. See docs/SECURITY.md.',
@@ -338,10 +400,307 @@ class _ConversationScreenState extends State<ConversationScreen> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Attachments are coming'),
-        content: const Text('Photos, videos, documents and voice messages will be encrypted on your phone before upload. '
-            'The server side is ready; the app part is the next milestone.'),
+        title: const Text('Attachments need encrypted upload'),
+        content: const Text('With an EPISTO server, photos, videos, documents and voice messages will be encrypted on your phone before upload. '
+            'The server side is ready; this build does not upload them yet. In on-phone mode they work fully and stay on this phone.'),
         actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  String get _recipient => _conv?.displayTitle(_myId) ?? 'this chat';
+
+  Future<void> _attach() async {
+    if (_media == null) {
+      _showAttachInfo();
+      return;
+    }
+    final box = _attachKey.currentContext?.findRenderObject() as RenderBox?;
+    final anchor = box == null ? Rect.fromLTWH(10, MediaQuery.sizeOf(context).height - 80, 40, 40) : box.localToGlobal(Offset.zero) & box.size;
+    final choice = await showAttachMenu(context, anchor: anchor);
+    if (!mounted || choice == null) return;
+    try {
+      switch (choice) {
+        case 'photo':
+        case 'video':
+          await _capture(video: choice == 'video');
+        case 'gallery':
+          final x = await _picker.pickMedia();
+          if (x == null || !mounted) return;
+          await _review(x.path, _looksLikeVideo(x.path) ? 'video' : 'photo');
+        case 'file':
+          final res = await FilePicker.platform.pickFiles(withData: false);
+          final f = res?.files.firstOrNull;
+          if (f == null || f.path == null || !mounted) return;
+          _sendFile(f.path!, f.name);
+      }
+    } on PlatformException catch (e) {
+      if (mounted) showToast(context, _pickerError(e));
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+    }
+  }
+
+  static bool _looksLikeVideo(String path) =>
+      const {'.mp4', '.mov', '.m4v', '.3gp', '.webm', '.mkv', '.avi'}.contains(p.extension(path).toLowerCase());
+
+  static String _pickerError(PlatformException e) {
+    if (e.code.contains('camera_access_denied')) return 'Camera access is off for EPISTO. Turn it on in Settings → Permissions.';
+    if (e.code.contains('no_available_camera')) return 'This phone has no camera app EPISTO can use.';
+    if (e.code.contains('photo_access_denied')) return 'Photo access is off for EPISTO.';
+    return e.message ?? 'Something went wrong (${e.code}).';
+  }
+
+  Future<void> _capture({required bool video}) async {
+    if (!await Permissions.ensure(context, AppPermission.camera) || !mounted) return;
+    await _app.notePendingCapture(widget.conversationId, video: video);
+    final XFile? x;
+    try {
+      x = video
+          ? await _picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(minutes: 5))
+          : await _picker.pickImage(source: ImageSource.camera, requestFullMetadata: false);
+    } finally {
+      await _app.clearPendingCapture();
+    }
+    if (x == null || !mounted) return;
+    await _review(x.path, video ? 'video' : 'photo');
+  }
+
+  /// A photo or video the camera returned while Android had closed EPISTO.
+  void _resumeCapture() {
+    final rc = _app.recoveredCapture;
+    if (rc == null || rc.conversationId != widget.conversationId || !mounted) return;
+    _app.recoveredCapture = null;
+    _review(rc.path, rc.video ? 'video' : 'photo');
+  }
+
+  Future<void> _review(String path, String kind) async {
+    final draft = await MediaSendScreen.open(context, path: path, kind: kind, recipient: _recipient);
+    if (draft == null || !mounted) return;
+    _sendMedia(draft);
+  }
+
+  /// Adds the message at once with a progress ring, saves the file into
+  /// EPISTO's storage, then sends it.
+  void _queueAttachment(MessageBody body, Future<Attachment> Function(void Function(double)) save) {
+    final clientMsgId = newClientMsgId();
+    _retrySave[clientMsgId] = save;
+    _progress[clientMsgId] = ValueNotifier<double>(0);
+    final pending = ChatMessage(
+      id: 'pending-$clientMsgId',
+      conversationId: widget.conversationId,
+      seq: _pendingBase + _pendingCounter++,
+      senderId: _myId,
+      clientMsgId: clientMsgId,
+      kind: 'application',
+      scheme: 'dev-plain-v0',
+      body: body,
+      createdAt: DateTime.now(),
+      deleted: false,
+      sendState: SendState.pending,
+    );
+    setState(() {
+      _messages.add(pending);
+      _replyTo = null;
+    });
+    HapticFeedback.lightImpact();
+    _deliver(pending);
+  }
+
+  MessageBody _bodyFor(String kind, Attachment draft, {String text = ''}) {
+    final reply = _replyTo;
+    return MessageBody(
+      kind: kind,
+      text: text,
+      replyToId: reply?.id,
+      replyPreview: reply == null ? null : _clip(reply.body.summary, 80),
+      attachment: draft,
+    );
+  }
+
+  void _sendMedia(MediaDraft d) {
+    final media = _media;
+    if (media == null) return;
+    final preview = Attachment(
+      id: 'pending',
+      kind: d.kind,
+      file: d.path,
+      name: p.basename(d.path),
+      mime: MediaStore.mimeFor(MediaStore.extensionOf(d.path), d.kind),
+      size: 0,
+      width: d.width,
+      height: d.height,
+      durationMs: d.durationMs,
+      viewOnce: d.viewOnce,
+      full: d.full,
+    );
+    _queueAttachment(
+      _bodyFor(d.kind, preview, text: d.caption),
+      (onProgress) => d.kind == 'photo'
+          ? media.savePhoto(d.path, full: d.full, viewOnce: d.viewOnce, onProgress: onProgress)
+          : media.saveVideo(d.path, viewOnce: d.viewOnce, width: d.width, height: d.height, durationMs: d.durationMs, onProgress: onProgress),
+    );
+  }
+
+  void _sendFile(String path, String name) {
+    final media = _media;
+    if (media == null) return;
+    final ext = MediaStore.extensionOf(name);
+    int size = 0;
+    try {
+      size = File(path).lengthSync();
+    } catch (_) {}
+    final preview = Attachment(id: 'pending', kind: 'file', file: path, name: name, mime: MediaStore.mimeFor(ext, 'file'), size: size);
+    _queueAttachment(_bodyFor('file', preview), (onProgress) => media.saveFile(path, name: name, onProgress: onProgress));
+  }
+
+  // ── Voice messages ────────────────────────────────────────────────────
+  Future<void> _startRecording() async {
+    if (_rec != null || _media == null) return;
+    if (!await Permissions.ensure(context, AppPermission.microphone) || !mounted) return;
+    final rec = _Recording();
+    try {
+      final dir = await getTemporaryDirectory();
+      final path = p.join(dir.path, 'voice-${DateTime.now().millisecondsSinceEpoch}.m4a');
+      await rec.start(path, onTick: () {
+        if (mounted) setState(() {});
+      }, onLimit: () => _stopRecording(send: true));
+      await _voice.stop();
+      HapticFeedback.mediumImpact();
+      if (mounted) setState(() => _rec = rec);
+    } catch (e) {
+      await rec.cancel();
+      if (mounted) showToast(context, 'Could not start recording: ${describeError(e)}');
+    }
+  }
+
+  Future<void> _stopRecording({required bool send}) async {
+    final rec = _rec;
+    if (rec == null) return;
+    setState(() => _rec = null);
+    if (!send) {
+      await rec.cancel();
+      HapticFeedback.selectionClick();
+      return;
+    }
+    final result = await rec.stop();
+    if (!mounted || result == null) return;
+    if (result.durationMs < 700) {
+      showToast(context, 'Hold on a little longer to record a voice message');
+      await File(result.path).delete().catchError((_) => File(result.path));
+      return;
+    }
+    final media = _media;
+    if (media == null) return;
+    final preview = Attachment(
+      id: 'pending',
+      kind: 'voice',
+      file: result.path,
+      name: 'voice.m4a',
+      mime: 'audio/mp4',
+      size: 0,
+      durationMs: result.durationMs,
+      waveform: result.levels,
+    );
+    _queueAttachment(
+      _bodyFor('voice', preview),
+      (onProgress) async {
+        final a = await media.saveVoice(result.path, durationMs: result.durationMs, waveform: result.levels);
+        onProgress(1);
+        return a;
+      },
+    );
+  }
+
+  // ── Opening attachments ───────────────────────────────────────────────
+  String _senderName(ChatMessage m) {
+    if (m.senderId == _myId) return 'You';
+    return _conv?.members.where((x) => x.account.id == m.senderId).map((x) => x.account.displayName).firstOrNull ?? '';
+  }
+
+  Future<void> _open(ChatMessage m) async {
+    final a = m.body.attachment;
+    final media = _media;
+    if (a == null || media == null || m.sendState != SendState.sent) return;
+    final mine = m.senderId == _myId;
+    if (a.viewOnce) {
+      if (mine) {
+        showToast(context, a.opened ? '$_recipient opened it. It’s gone now.' : 'View once: you can’t open what you sent.');
+        return;
+      }
+      if (a.opened) {
+        showToast(context, 'Already opened');
+        return;
+      }
+    }
+    final file = media.fileFor(a);
+    if (!await file.exists()) {
+      if (mounted) showToast(context, 'This file is no longer on this phone.');
+      return;
+    }
+    if (!mounted) return;
+    switch (a.kind) {
+      case 'photo':
+      case 'video':
+        await MediaViewerScreen.open(
+          context,
+          file: file,
+          attachment: a,
+          title: _senderName(m),
+          subtitle: '${dayLabel(m.createdAt)}, ${clockTime(m.createdAt)}',
+          heroTag: a.viewOnce ? null : 'att-${m.id}',
+        );
+        if (a.viewOnce && !mine) await _repo.viewOnceOpened(widget.conversationId, m.id).catchError((_) {});
+      case 'voice':
+        try {
+          await _voice.toggle(a.id, file, durationMs: a.durationMs);
+        } catch (e) {
+          if (mounted) showToast(context, 'This voice message can’t be played.');
+        }
+      default:
+        _fileActions(a, file);
+    }
+  }
+
+  void _fileActions(Attachment a, File file) {
+    final pal = EpPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: EpType.name.copyWith(color: pal.ink)),
+              subtitle: Text('${formatBytes(a.size)}${a.extension.isEmpty ? '' : ' · ${a.extension}'}', style: EpType.footnote.copyWith(color: pal.secondary)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.open_in_new_rounded),
+              title: const Text('Open with…'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                try {
+                  await shareFile(file, a);
+                } catch (e) {
+                  if (mounted) showToast(context, 'Could not open: ${describeError(e)}');
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_rounded),
+              title: const Text('Save to phone'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                try {
+                  final ok = await saveCopy(file, a.name);
+                  if (ok && mounted) showToast(context, 'Saved');
+                } catch (e) {
+                  if (mounted) showToast(context, 'Could not save: ${describeError(e)}');
+                }
+              },
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -355,7 +714,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!m.deleted && m.body.kind == 'text')
+            if (!m.deleted && m.body.kind != 'unreadable' && m.sendState == SendState.sent)
               ListTile(
                 leading: const Icon(Icons.reply_rounded),
                 title: const Text('Reply'),
@@ -364,15 +723,43 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   setState(() => _replyTo = m);
                 },
               ),
-            if (!m.deleted)
+            if (!m.deleted && m.body.text.isNotEmpty)
               ListTile(
                 leading: const Icon(Icons.content_copy_rounded),
-                title: const Text('Copy'),
+                title: Text(m.body.hasAttachment ? 'Copy caption' : 'Copy'),
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: m.body.text));
                   Navigator.of(sheetContext).pop();
                 },
               ),
+            if (!m.deleted && m.sendState == SendState.sent && m.body.attachment != null && !m.body.attachment!.viewOnce && _media != null) ...[
+              ListTile(
+                leading: const Icon(Icons.ios_share_rounded),
+                title: const Text('Share'),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  try {
+                    await shareFile(_media!.fileFor(m.body.attachment!), m.body.attachment!);
+                  } catch (e) {
+                    if (mounted) showToast(context, 'Could not share: ${describeError(e)}');
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.download_rounded),
+                title: const Text('Save to phone'),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  try {
+                    final a = m.body.attachment!;
+                    final ok = await saveCopy(_media!.fileFor(a), a.name);
+                    if (ok && mounted) showToast(context, 'Saved');
+                  } catch (e) {
+                    if (mounted) showToast(context, 'Could not save: ${describeError(e)}');
+                  }
+                },
+              ),
+            ],
             if (m.sendState == SendState.failed)
               ListTile(
                 leading: const Icon(Icons.refresh_rounded),
@@ -470,7 +857,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
       final m = visible[i];
       final prev = i > 0 ? visible[i - 1] : null;
       final next = i + 1 < visible.length ? visible[i + 1] : null;
-      if (prev == null || !_sameDay(prev.createdAt, m.createdAt)) entries.add(_DaySeparator(dayLabel(m.createdAt)));
+      if (prev == null || !_sameDay(prev.createdAt, m.createdAt)) {
+        entries.add(_DaySeparator(dayLabel(m.createdAt), key: ValueKey('day-${m.createdAt.year}-${m.createdAt.month}-${m.createdAt.day}')));
+      }
       final mine = m.senderId == _myId;
       final firstInGroup = prev == null || prev.senderId != m.senderId || !_sameDay(prev.createdAt, m.createdAt);
       final lastInGroup = next == null || next.senderId != m.senderId;
@@ -479,6 +868,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
           ? c.members.where((x) => x.account.id == m.senderId).map((x) => x.account.displayName).firstOrNull
           : null;
       entries.add(_Bubble(
+        key: ValueKey(m.clientMsgId),
         message: m,
         mine: mine,
         firstInGroup: firstInGroup,
@@ -488,9 +878,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
         caption: i == lastMine && tick != null ? _caption(tick) : null,
         onLongPress: () => _messageActions(m),
         onRetry: () => _retry(m),
+        onOpen: () => _open(m),
+        media: _media,
+        progress: _progress[m.clientMsgId],
+        voice: _voice,
       ));
     }
-    if (_typingFrom != null) entries.add(const _TypingBubble());
+    if (_typingFrom != null) entries.add(const _TypingBubble(key: ValueKey('typing')));
 
     return Scaffold(
       appBar: AppBar(
@@ -534,14 +928,19 @@ class _ConversationScreenState extends State<ConversationScreen> {
               reverse: true,
               padding: const EdgeInsets.fromLTRB(EpSpace.m, EpSpace.m, EpSpace.m, EpSpace.s),
               itemCount: entries.length + 1,
+              // Bubbles keep their state when messages are added below them.
+              findChildIndexCallback: (key) {
+                final i = entries.indexWhere((w) => w.key == key);
+                return i < 0 ? null : entries.length - 1 - i;
+              },
               itemBuilder: (context, i) {
                 if (i == entries.length) {
                   return Padding(
                     padding: const EdgeInsets.only(top: EpSpace.s, bottom: EpSpace.l),
                     child: Center(
                       child: EpNotice(
-                        icon: _repo.isDemo ? Icons.science_outlined : Icons.lock_open_rounded,
-                        text: _repo.isDemo ? 'Demo chat — nothing leaves this phone' : 'Not end-to-end encrypted yet (development build)',
+                        icon: _repo.isLocal ? Icons.phonelink_lock_outlined : Icons.lock_open_rounded,
+                        text: _repo.isLocal ? 'On this phone · sample people · nothing is sent' : 'Not end-to-end encrypted yet (development build)',
                         onTap: _showSecurityInfo,
                       ),
                     ),
@@ -561,7 +960,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
               onCancelReply: () => setState(() => _replyTo = null),
               onChanged: _onChanged,
               onSend: _send,
-              onAttach: _showAttachInfo,
+              onAttach: _attach,
+              attachKey: _attachKey,
+              recording: _rec,
+              onRecord: _media == null ? null : _startRecording,
+              onStopRecording: (send) => _stopRecording(send: send),
             ),
         ],
       ),
@@ -579,7 +982,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 }
 
 class _DaySeparator extends StatelessWidget {
-  const _DaySeparator(this.label);
+  const _DaySeparator(this.label, {super.key});
   final String label;
 
   @override
@@ -591,6 +994,7 @@ class _DaySeparator extends StatelessWidget {
 
 class _Bubble extends StatelessWidget {
   const _Bubble({
+    super.key,
     required this.message,
     required this.mine,
     required this.firstInGroup,
@@ -598,6 +1002,10 @@ class _Bubble extends StatelessWidget {
     required this.tick,
     required this.onLongPress,
     required this.onRetry,
+    required this.onOpen,
+    required this.media,
+    required this.progress,
+    required this.voice,
     this.senderName,
     this.caption,
   });
@@ -611,6 +1019,10 @@ class _Bubble extends StatelessWidget {
   final String? caption;
   final VoidCallback onLongPress;
   final VoidCallback onRetry;
+  final VoidCallback onOpen;
+  final MediaStore? media;
+  final ValueNotifier<double>? progress;
+  final VoicePlayback voice;
 
   @override
   Widget build(BuildContext context) {
@@ -619,7 +1031,8 @@ class _Bubble extends StatelessWidget {
     final fg = mine ? p.onBubbleOut : p.ink;
     final meta = mine ? p.bubbleMetaOut : p.secondary;
     final body = message.body;
-    final special = body.kind != 'text';
+    final a = message.deleted ? null : body.attachment;
+    final special = body.kind != 'text' && a == null;
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(EpRadius.bubble),
       topRight: const Radius.circular(EpRadius.bubble),
@@ -627,51 +1040,95 @@ class _Bubble extends StatelessWidget {
       bottomRight: Radius.circular(mine && lastInGroup ? EpRadius.bubbleTail : EpRadius.bubble),
     );
     final maxWidth = MediaQuery.sizeOf(context).width * 0.78;
+    final saving = progress != null && message.sendState == SendState.pending;
 
-    Widget metaRow = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(clockTime(message.createdAt), style: EpType.meta.copyWith(color: meta)),
-        if (tick != null) ...[const SizedBox(width: 3), _TickIcon(tick: tick!, base: meta, strong: fg)],
-      ],
-    );
+    Widget metaRow(Color base, Color strong) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(clockTime(message.createdAt), style: EpType.meta.copyWith(color: base)),
+            if (tick != null) ...[const SizedBox(width: 3), _TickIcon(tick: tick!, base: base, strong: strong)],
+          ],
+        );
 
-    final bubble = Container(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      padding: const EdgeInsets.fromLTRB(12, 7, 10, 7),
-      decoration: BoxDecoration(color: bg, borderRadius: radius),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (body.replyPreview != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 6, top: 2),
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-              decoration: BoxDecoration(
-                color: mine ? p.onBubbleOut.withValues(alpha: 0.07) : p.ground.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(10),
-                border: Border(left: BorderSide(color: mine ? p.onBubbleOut : p.secondary, width: 3)),
-              ),
-              child: Text(body.replyPreview!, maxLines: 2, overflow: TextOverflow.ellipsis, style: EpType.footnote.copyWith(color: meta)),
+    final Widget? quote = body.replyPreview == null
+        ? null
+        : Container(
+            margin: const EdgeInsets.only(bottom: 6, top: 2),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            decoration: BoxDecoration(
+              color: mine ? p.onBubbleOut.withValues(alpha: 0.07) : p.ground.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10),
+              border: Border(left: BorderSide(color: mine ? p.onBubbleOut : p.secondary, width: 3)),
             ),
-          Wrap(
-            alignment: WrapAlignment.end,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            spacing: 8,
-            runSpacing: 2,
-            children: [
-              Text(
-                body.text,
-                style: EpType.body.copyWith(color: special ? meta : fg, fontStyle: special ? FontStyle.italic : FontStyle.normal),
-              ),
-              Padding(padding: const EdgeInsets.only(top: 4), child: metaRow),
-            ],
-          ),
-        ],
-      ),
-    );
+            child: Text(body.replyPreview!, maxLines: 2, overflow: TextOverflow.ellipsis, style: EpType.footnote.copyWith(color: meta)),
+          );
 
+    final Widget bubble;
+    if (a == null) {
+      bubble = Container(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        padding: const EdgeInsets.fromLTRB(12, 7, 10, 7),
+        decoration: BoxDecoration(color: bg, borderRadius: radius),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (quote != null) quote,
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text(
+                  body.text,
+                  style: EpType.body.copyWith(color: special ? meta : fg, fontStyle: special ? FontStyle.italic : FontStyle.normal),
+                ),
+                Padding(padding: const EdgeInsets.only(top: 4), child: metaRow(meta, fg)),
+              ],
+            ),
+          ],
+        ),
+      );
+    } else if (a.viewOnce && a.isVisual) {
+      bubble = _OnceBubble(a: a, mine: mine, bg: bg, fg: fg, meta: meta, radius: radius, saving: saving, progress: progress, quote: quote, metaRow: metaRow(meta, fg));
+    } else if (a.isVisual) {
+      bubble = _VisualBubble(
+        message: message,
+        a: a,
+        file: media?.fileFor(a),
+        bg: bg,
+        fg: fg,
+        radius: radius,
+        maxWidth: maxWidth,
+        saving: saving,
+        progress: progress,
+        quote: quote,
+        metaRow: metaRow(meta, fg),
+        overlayMeta: metaRow(const Color(0xD9FFFFFF), const Color(0xFFFFFFFF)),
+      );
+    } else if (a.kind == 'voice') {
+      bubble = _VoiceBubble(
+        a: a,
+        mine: mine,
+        bg: bg,
+        fg: fg,
+        meta: meta,
+        radius: radius,
+        maxWidth: maxWidth,
+        saving: saving,
+        progress: progress,
+        quote: quote,
+        metaRow: metaRow(meta, fg),
+        voice: voice,
+        onPlay: onOpen,
+      );
+    } else {
+      bubble = _FileBubble(a: a, bg: bg, fg: fg, meta: meta, radius: radius, maxWidth: maxWidth, saving: saving, progress: progress, quote: quote, metaRow: metaRow(meta, fg));
+    }
+
+    final who = mine ? 'You' : (senderName ?? 'They');
+    final said = a == null ? 'said ${body.text}' : 'sent ${body.summary}';
     return Padding(
       padding: EdgeInsets.only(top: firstInGroup ? 10 : 2),
       child: Column(
@@ -683,8 +1140,25 @@ class _Bubble extends StatelessWidget {
               child: Text(senderName!, style: EpType.caption.copyWith(color: p.secondary)),
             ),
           Semantics(
-            label: '${mine ? 'You' : (senderName ?? 'They')} said ${body.text}, ${clockTime(message.createdAt)}',
-            child: GestureDetector(onLongPress: onLongPress, onTap: tick == _Tick.failed ? onRetry : null, child: bubble),
+            label: '$who $said, ${clockTime(message.createdAt)}',
+            child: GestureDetector(
+              onLongPress: onLongPress,
+              onTap: tick == _Tick.failed ? onRetry : (a != null && !saving ? onOpen : null),
+              child: TweenAnimationBuilder<double>(
+                // New messages rise and settle in; older ones are already in place.
+                tween: Tween(begin: DateTime.now().difference(message.createdAt).inSeconds < 3 ? 0 : 1, end: 1),
+                duration: const Duration(milliseconds: 320),
+                curve: const Cubic(0.32, 0.72, 0, 1),
+                builder: (context, t, child) => Opacity(
+                  opacity: t,
+                  child: Transform.translate(
+                    offset: Offset(0, 10 * (1 - t)),
+                    child: Transform.scale(scale: 0.96 + 0.04 * t, alignment: mine ? Alignment.bottomRight : Alignment.bottomLeft, child: child),
+                  ),
+                ),
+                child: bubble,
+              ),
+            ),
           ),
           if (tick == _Tick.failed)
             Padding(
@@ -696,6 +1170,454 @@ class _Bubble extends StatelessWidget {
               padding: const EdgeInsets.only(top: 3, right: 6),
               child: Text(caption!, style: EpType.meta.copyWith(color: p.secondary, fontWeight: FontWeight.w500)),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+BorderRadius _inner(BorderRadius r, double by) {
+  Radius shrink(Radius x) => Radius.circular(math.max(2, x.x - by));
+  return BorderRadius.only(topLeft: shrink(r.topLeft), topRight: shrink(r.topRight), bottomLeft: shrink(r.bottomLeft), bottomRight: shrink(r.bottomRight));
+}
+
+/// A photo or video in the chat.
+class _VisualBubble extends StatelessWidget {
+  const _VisualBubble({
+    required this.message,
+    required this.a,
+    required this.file,
+    required this.bg,
+    required this.fg,
+    required this.radius,
+    required this.maxWidth,
+    required this.saving,
+    required this.progress,
+    required this.quote,
+    required this.metaRow,
+    required this.overlayMeta,
+  });
+
+  final ChatMessage message;
+  final Attachment a;
+  final File? file;
+  final Color bg;
+  final Color fg;
+  final BorderRadius radius;
+  final double maxWidth;
+  final bool saving;
+  final ValueNotifier<double>? progress;
+  final Widget? quote;
+  final Widget metaRow;
+  final Widget overlayMeta;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    final w = math.min(maxWidth - 6, 260.0);
+    final aspect = (a.aspect ?? (a.kind == 'video' ? 16 / 9 : 3 / 4)).clamp(0.62, 1.9);
+    final h = w / aspect;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final caption = message.body.text;
+    final f = file;
+    Widget visual;
+    if (f == null) {
+      visual = Container(color: p.raised);
+    } else if (a.kind == 'photo') {
+      visual = Image.file(
+        f,
+        fit: BoxFit.cover,
+        width: w,
+        height: h,
+        cacheWidth: (w * dpr).round(),
+        gaplessPlayback: true,
+        errorBuilder: (context, e, s) => _Missing(icon: Icons.image_not_supported_outlined, color: p.secondary, bg: p.raised),
+      );
+    } else {
+      visual = Stack(
+        fit: StackFit.expand,
+        children: [
+          VideoThumb(key: ValueKey(f.path), file: f),
+          if (!saving) const Center(child: _SmallPlay()),
+          if (a.durationMs != null)
+            Positioned(
+              left: 8,
+              bottom: 8,
+              child: _Chip(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.videocam_rounded, size: 13, color: Color(0xFFFFFFFF)),
+                const SizedBox(width: 4),
+                Text(formatDuration(Duration(milliseconds: a.durationMs!)), style: EpType.meta.copyWith(color: const Color(0xFFFFFFFF))),
+              ])),
+            ),
+        ],
+      );
+    }
+    if (!saving && message.sendState == SendState.sent) visual = Hero(tag: 'att-${message.id}', child: visual);
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: bg, borderRadius: radius),
+      child: SizedBox(
+        width: w,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (quote != null) Padding(padding: const EdgeInsets.fromLTRB(6, 4, 6, 2), child: quote),
+            ClipRRect(
+              borderRadius: _inner(radius, 3),
+              child: SizedBox(
+                width: w,
+                height: h,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    visual,
+                    if (saving && progress != null)
+                      Container(color: const Color(0x40000000), alignment: Alignment.center, child: UploadRing(progress: progress!)),
+                    if (caption.isEmpty) Positioned(right: 6, bottom: 6, child: _Chip(child: overlayMeta)),
+                  ],
+                ),
+              ),
+            ),
+            if (caption.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(9, 6, 7, 4),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 8,
+                  runSpacing: 2,
+                  children: [
+                    Text(caption, style: EpType.body.copyWith(color: fg)),
+                    Padding(padding: const EdgeInsets.only(top: 4), child: metaRow),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Missing extends StatelessWidget {
+  const _Missing({required this.icon, required this.color, required this.bg});
+  final IconData icon;
+  final Color color;
+  final Color bg;
+
+  @override
+  Widget build(BuildContext context) => Container(color: bg, alignment: Alignment.center, child: Icon(icon, color: color));
+}
+
+class _SmallPlay extends StatelessWidget {
+  const _SmallPlay();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 46,
+        height: 46,
+        decoration: const BoxDecoration(color: Color(0xD9FFFFFF), shape: BoxShape.circle),
+        child: const Icon(Icons.play_arrow_rounded, size: 30, color: Color(0xFF000000)),
+      );
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: const Color(0x73000000), borderRadius: BorderRadius.circular(999)),
+        child: child,
+      );
+}
+
+/// View-once photos and videos: never shown in the chat itself.
+class _OnceBubble extends StatelessWidget {
+  const _OnceBubble({
+    required this.a,
+    required this.mine,
+    required this.bg,
+    required this.fg,
+    required this.meta,
+    required this.radius,
+    required this.saving,
+    required this.progress,
+    required this.quote,
+    required this.metaRow,
+  });
+
+  final Attachment a;
+  final bool mine;
+  final Color bg;
+  final Color fg;
+  final Color meta;
+  final BorderRadius radius;
+  final bool saving;
+  final ValueNotifier<double>? progress;
+  final Widget? quote;
+  final Widget metaRow;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = a.kind == 'photo' ? 'Photo' : 'Video';
+    final String title;
+    final String line;
+    if (a.opened) {
+      title = 'Opened';
+      line = '$kind · view once';
+    } else if (mine) {
+      title = kind;
+      line = 'View once · not opened yet';
+    } else {
+      title = kind;
+      line = 'View once · tap to open';
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
+      decoration: BoxDecoration(color: bg, borderRadius: radius),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (quote != null) quote!,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (saving && progress != null)
+                SizedBox.square(dimension: 30, child: UploadRing(progress: progress!, size: 30, dark: false))
+              else
+                ViewOnceIcon(size: 26, color: a.opened ? meta : fg, opened: a.opened),
+              const SizedBox(width: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: EpType.name.copyWith(color: a.opened ? meta : fg)),
+                  Text(line, style: EpType.meta.copyWith(color: meta)),
+                ],
+              ),
+              const SizedBox(width: 14),
+              Padding(padding: const EdgeInsets.only(top: 14), child: metaRow),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A voice message: play, the recorded levels, time and speed.
+class _VoiceBubble extends StatelessWidget {
+  const _VoiceBubble({
+    required this.a,
+    required this.mine,
+    required this.bg,
+    required this.fg,
+    required this.meta,
+    required this.radius,
+    required this.maxWidth,
+    required this.saving,
+    required this.progress,
+    required this.quote,
+    required this.metaRow,
+    required this.voice,
+    required this.onPlay,
+  });
+
+  final Attachment a;
+  final bool mine;
+  final Color bg;
+  final Color fg;
+  final Color meta;
+  final BorderRadius radius;
+  final double maxWidth;
+  final bool saving;
+  final ValueNotifier<double>? progress;
+  final Widget? quote;
+  final Widget metaRow;
+  final VoicePlayback voice;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final current = voice.isCurrent(a.id);
+        final playing = current && voice.playing;
+        final total = current && voice.duration > Duration.zero ? voice.duration : Duration(milliseconds: a.durationMs ?? 0);
+        final pos = current ? voice.position : Duration.zero;
+        final done = total.inMilliseconds == 0 ? 0.0 : (pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
+        return Container(
+          width: math.min(maxWidth, 260),
+          padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+          decoration: BoxDecoration(color: bg, borderRadius: radius),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (quote != null) Padding(padding: const EdgeInsets.only(left: 6), child: quote),
+              Row(
+                children: [
+                  if (saving && progress != null)
+                    SizedBox.square(dimension: 40, child: UploadRing(progress: progress!, size: 40, dark: false))
+                  else
+                    Semantics(
+                      button: true,
+                      label: playing ? 'Pause voice message' : 'Play voice message',
+                      child: GestureDetector(
+                        onTap: onPlay,
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
+                          child: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: bg, size: 26),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        LayoutBuilder(
+                          builder: (context, box) => GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: saving
+                                ? null
+                                : (d) {
+                                    if (current) {
+                                      voice.seekTo(a.id, d.localPosition.dx / box.maxWidth);
+                                    } else {
+                                      onPlay();
+                                    }
+                                  },
+                            child: SizedBox(
+                              width: box.maxWidth,
+                              height: 30,
+                              child: Waveform(levels: a.waveform, progress: done, color: fg, dim: fg.withValues(alpha: 0.3)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            Text(
+                              formatDuration(current && pos > Duration.zero ? pos : total),
+                              style: EpType.meta.copyWith(color: meta, fontFeatures: const [FontFeature.tabularFigures()]),
+                            ),
+                            if (current) ...[
+                              const SizedBox(width: 6),
+                              GestureDetector(
+                                onTap: voice.cycleSpeed,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                  decoration: BoxDecoration(color: fg.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+                                  child: Text('${voice.speed == voice.speed.roundToDouble() ? voice.speed.toInt() : voice.speed}×',
+                                      style: EpType.meta.copyWith(color: fg, fontWeight: FontWeight.w600)),
+                                ),
+                              ),
+                            ],
+                            const Spacer(),
+                            metaRow,
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A document: its type, name and size.
+class _FileBubble extends StatelessWidget {
+  const _FileBubble({
+    required this.a,
+    required this.bg,
+    required this.fg,
+    required this.meta,
+    required this.radius,
+    required this.maxWidth,
+    required this.saving,
+    required this.progress,
+    required this.quote,
+    required this.metaRow,
+  });
+
+  final Attachment a;
+  final Color bg;
+  final Color fg;
+  final Color meta;
+  final BorderRadius radius;
+  final double maxWidth;
+  final bool saving;
+  final ValueNotifier<double>? progress;
+  final Widget? quote;
+  final Widget metaRow;
+
+  @override
+  Widget build(BuildContext context) {
+    final ext = a.extension;
+    return Container(
+      width: math.min(maxWidth, 270),
+      padding: const EdgeInsets.fromLTRB(8, 8, 10, 6),
+      decoration: BoxDecoration(color: bg, borderRadius: radius),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (quote != null) quote!,
+          Row(
+            children: [
+              SizedBox(
+                width: 42,
+                height: 50,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(color: fg.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(9)),
+                      alignment: Alignment.center,
+                      child: saving
+                          ? null
+                          : Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.description_outlined, color: fg, size: 22),
+                                if (ext.isNotEmpty)
+                                  Text(ext.length > 4 ? ext.substring(0, 4) : ext,
+                                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: fg, letterSpacing: 0.3)),
+                              ],
+                            ),
+                    ),
+                    if (saving && progress != null) Center(child: UploadRing(progress: progress!, size: 34, dark: false)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(a.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: EpType.subhead.copyWith(color: fg, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text([if (a.size > 0) formatBytes(a.size), if (ext.isNotEmpty) ext].join(' · '), style: EpType.meta.copyWith(color: meta)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Align(alignment: Alignment.centerRight, child: Padding(padding: const EdgeInsets.only(top: 2), child: metaRow)),
         ],
       ),
     );
@@ -722,7 +1644,7 @@ class _TickIcon extends StatelessWidget {
 }
 
 class _TypingBubble extends StatefulWidget {
-  const _TypingBubble();
+  const _TypingBubble({super.key});
 
   @override
   State<_TypingBubble> createState() => _TypingBubbleState();
@@ -825,6 +1747,10 @@ class _Composer extends StatelessWidget {
     required this.onChanged,
     required this.onSend,
     required this.onAttach,
+    required this.attachKey,
+    required this.recording,
+    required this.onRecord,
+    required this.onStopRecording,
   });
 
   final TextEditingController controller;
@@ -834,18 +1760,23 @@ class _Composer extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
   final VoidCallback onAttach;
+  final GlobalKey attachKey;
+  final _Recording? recording;
+  final VoidCallback? onRecord;
+  final void Function(bool send) onStopRecording;
 
   @override
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
     final hasText = controller.text.trim().isNotEmpty;
+    final rec = recording;
     return Container(
       decoration: BoxDecoration(color: p.bar, border: Border(top: BorderSide(color: p.hairline))),
       padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (replyTo != null)
+          if (replyTo != null && rec == null)
             Container(
               margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
@@ -854,85 +1785,263 @@ class _Composer extends StatelessWidget {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Replying to ${replyName ?? ''}', style: EpType.caption.copyWith(color: p.ink)),
-                    Text(replyTo!.body.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: EpType.footnote.copyWith(color: p.secondary)),
+                    Text(replyTo!.body.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: EpType.footnote.copyWith(color: p.secondary)),
                   ]),
                 ),
                 IconButton(tooltip: 'Cancel reply', onPressed: onCancelReply, icon: Icon(Icons.close_rounded, color: p.secondary, size: 20)),
               ]),
             ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Semantics(
-                button: true,
-                label: 'Attach',
-                child: InkResponse(
-                  onTap: onAttach,
-                  radius: 24,
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    margin: const EdgeInsets.only(bottom: 3),
-                    decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
-                    child: Icon(Icons.add_rounded, color: p.ink, size: 22),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 40),
-                  padding: const EdgeInsets.only(left: 14, right: 4),
-                  decoration: BoxDecoration(border: Border.all(color: p.border), borderRadius: BorderRadius.circular(20)),
-                  child: Row(
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 220),
+            switchInCurve: const Cubic(0.32, 0.72, 0, 1),
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(position: Tween(begin: const Offset(0, 0.25), end: Offset.zero).animate(animation), child: child),
+            ),
+            child: rec != null
+                ? _RecordingBar(key: const ValueKey('rec'), rec: rec, onCancel: () => onStopRecording(false), onSend: () => onStopRecording(true))
+                : Row(
+                    key: const ValueKey('type'),
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Expanded(
-                        child: TextField(
-                          controller: controller,
-                          onChanged: onChanged,
-                          minLines: 1,
-                          maxLines: 5,
-                          textCapitalization: TextCapitalization.sentences,
-                          keyboardType: TextInputType.multiline,
-                          style: EpType.body.copyWith(color: p.ink),
-                          decoration: const InputDecoration(
-                            hintText: 'Message',
-                            filled: false,
-                            isDense: true,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(vertical: 10),
+                      Semantics(
+                        button: true,
+                        label: 'Attach',
+                        child: InkResponse(
+                          key: attachKey,
+                          onTap: onAttach,
+                          radius: 24,
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            margin: const EdgeInsets.only(bottom: 3),
+                            decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
+                            child: Icon(Icons.add_rounded, color: p.ink, size: 22),
                           ),
                         ),
                       ),
-                      if (hasText)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4, left: 4),
-                          child: Semantics(
-                            button: true,
-                            label: 'Send',
-                            child: InkResponse(
-                              onTap: onSend,
-                              radius: 22,
-                              child: Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(color: p.ink, shape: BoxShape.circle),
-                                child: Icon(Icons.arrow_upward_rounded, color: p.ground, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          padding: const EdgeInsets.only(left: 14, right: 4),
+                          decoration: BoxDecoration(border: Border.all(color: p.border), borderRadius: BorderRadius.circular(20)),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: controller,
+                                  onChanged: onChanged,
+                                  minLines: 1,
+                                  maxLines: 5,
+                                  textCapitalization: TextCapitalization.sentences,
+                                  keyboardType: TextInputType.multiline,
+                                  style: EpType.body.copyWith(color: p.ink),
+                                  decoration: const InputDecoration(
+                                    hintText: 'Message',
+                                    filled: false,
+                                    isDense: true,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    contentPadding: EdgeInsets.symmetric(vertical: 10),
+                                  ),
+                                ),
                               ),
-                            ),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4, left: 4),
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 160),
+                                  transitionBuilder: (child, animation) => ScaleTransition(scale: animation, child: child),
+                                  child: hasText
+                                      ? Semantics(
+                                          key: const ValueKey('send'),
+                                          button: true,
+                                          label: 'Send',
+                                          child: InkResponse(
+                                            onTap: onSend,
+                                            radius: 22,
+                                            child: Container(
+                                              width: 32,
+                                              height: 32,
+                                              decoration: BoxDecoration(color: p.ink, shape: BoxShape.circle),
+                                              child: Icon(Icons.arrow_upward_rounded, color: p.ground, size: 20),
+                                            ),
+                                          ),
+                                        )
+                                      : onRecord == null
+                                          ? const SizedBox(key: ValueKey('none'), width: 32, height: 32)
+                                          : Semantics(
+                                              key: const ValueKey('mic'),
+                                              button: true,
+                                              label: 'Record a voice message',
+                                              child: InkResponse(
+                                                onTap: onRecord,
+                                                radius: 22,
+                                                child: SizedBox(width: 32, height: 32, child: Icon(Icons.mic_none_rounded, color: p.ink, size: 22)),
+                                              ),
+                                            ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
+                      ),
                     ],
                   ),
-                ),
-              ),
-            ],
           ),
         ],
       ),
     );
+  }
+}
+
+/// While a voice message is recorded: delete, time and live levels, send.
+class _RecordingBar extends StatelessWidget {
+  const _RecordingBar({super.key, required this.rec, required this.onCancel, required this.onSend});
+  final _Recording rec;
+  final VoidCallback onCancel;
+  final VoidCallback onSend;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    final levels = rec.samples.length > 40 ? rec.samples.sublist(rec.samples.length - 40) : rec.samples;
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'Delete recording',
+          onPressed: onCancel,
+          icon: Icon(Icons.delete_outline_rounded, color: p.danger),
+        ),
+        Expanded(
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20)),
+            child: Row(
+              children: [
+                const _RecDot(),
+                const SizedBox(width: 8),
+                Text(
+                  formatDuration(rec.elapsed),
+                  style: EpType.subhead.copyWith(color: p.ink, fontWeight: FontWeight.w600, fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: SizedBox(
+                    height: 24,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Waveform(levels: levels.isEmpty ? const [0.05] : levels, progress: 1, color: p.ink, dim: p.ink, height: 24),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Semantics(
+          button: true,
+          label: 'Send voice message',
+          child: InkResponse(
+            onTap: onSend,
+            radius: 24,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: p.ink, shape: BoxShape.circle),
+              child: Icon(Icons.arrow_upward_rounded, color: p.ground, size: 22),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecDot extends StatefulWidget {
+  const _RecDot();
+
+  @override
+  State<_RecDot> createState() => _RecDotState();
+}
+
+class _RecDotState extends State<_RecDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: Tween(begin: 0.35, end: 1.0).animate(_c),
+        child: Container(width: 10, height: 10, decoration: BoxDecoration(color: EpPalette.of(context).danger, shape: BoxShape.circle)),
+      );
+}
+
+/// One voice recording, from the microphone to a file.
+class _Recording {
+  final AudioRecorder _rec = AudioRecorder();
+  final List<double> samples = [];
+  final Stopwatch _watch = Stopwatch();
+  StreamSubscription<Amplitude>? _amp;
+  Timer? _limit;
+  String? _path;
+  bool _done = false;
+
+  Duration get elapsed => _watch.elapsed;
+
+  Future<void> start(String path, {required VoidCallback onTick, required VoidCallback onLimit}) async {
+    if (!await _rec.hasPermission()) throw StateError('Microphone access is off for EPISTO.');
+    _path = path;
+    await _rec.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 64000, sampleRate: 44100, numChannels: 1), path: path);
+    _watch.start();
+    _amp = _rec.onAmplitudeChanged(const Duration(milliseconds: 90)).listen((a) {
+      samples.add(((a.current + 50) / 50).clamp(0.0, 1.0));
+      onTick();
+    });
+    // Very long recordings are sent automatically.
+    _limit = Timer(const Duration(minutes: 15), onLimit);
+  }
+
+  Future<({String path, int durationMs, List<double> levels})?> stop() async {
+    if (_done) return null;
+    _done = true;
+    _watch.stop();
+    _limit?.cancel();
+    await _amp?.cancel();
+    String? out;
+    try {
+      out = await _rec.stop();
+    } catch (_) {}
+    await _rec.dispose();
+    final path = out ?? _path;
+    if (path == null || !await File(path).exists()) return null;
+    return (path: path, durationMs: _watch.elapsedMilliseconds, levels: squashLevels(samples));
+  }
+
+  Future<void> cancel() async {
+    if (_done) return;
+    _done = true;
+    _watch.stop();
+    _limit?.cancel();
+    await _amp?.cancel();
+    try {
+      await _rec.cancel();
+    } catch (_) {}
+    await _rec.dispose();
+    final path = _path;
+    if (path != null) {
+      try {
+        final f = File(path);
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
   }
 }

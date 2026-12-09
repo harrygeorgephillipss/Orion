@@ -40,6 +40,8 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  # Stands in for the photo picker in integration tests (same version as image_picker uses).
+  image_picker_platform_interface: any
   flutter_lints: ^5.0.0
 
 flutter:

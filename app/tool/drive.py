@@ -12,6 +12,8 @@ that cannot find its target prints the visible labels and exits non-zero.
     tool/drive.py field INDEX TEXT       tap the INDEX-th text field (0-based) and type TEXT
     tool/drive.py wait LABEL [SECONDS]   wait until LABEL is on screen
     tool/drive.py back                   press Back
+    tool/drive.py hidekb                 hide the keyboard if it is showing
+    tool/drive.py scrollto LABEL         scroll down until LABEL is on screen
     tool/drive.py labels                 print every visible label
 """
 import base64
@@ -27,6 +29,24 @@ PKG = "app.episto"
 def adb(*args: str, binary: bool = False):
     out = subprocess.run(["adb", *args], capture_output=True, timeout=60)
     return out.stdout if binary else out.stdout.decode("utf-8", "replace")
+
+
+_SIZE = None
+
+
+def screen():
+    """Screen width and height in pixels."""
+    global _SIZE
+    if _SIZE is None:
+        m = re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size"))
+        _SIZE = (int(m.group(1)), int(m.group(2))) if m else (1080, 2400)
+    return _SIZE
+
+
+def on_screen(node) -> bool:
+    w, h = screen()
+    x, y = node[2]
+    return 0 < x < w and 0 < y < h
 
 
 def dump():
@@ -63,8 +83,9 @@ def find(label: str, seconds: float):
     nodes = []
     while time.time() < deadline:
         nodes = dump()
-        exact = [n for n in nodes if n[0].strip().lower() == want]
-        hits = exact or [n for n in nodes if want in n[0].lower()]
+        visible = [n for n in nodes if on_screen(n)]
+        exact = [n for n in visible if n[0].strip().lower() == want]
+        hits = exact or [n for n in visible if want in n[0].lower()]
         if hits:
             # Exact matches first ("Allow" is not "Don't allow"); among the
             # rest the smallest element is the control itself.
@@ -136,6 +157,25 @@ def main() -> int:
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         time.sleep(1)
         return 0
+    if cmd == "hidekb":
+        if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(0.8)
+            print("Keyboard hidden")
+        return 0
+    if cmd == "scrollto":
+        label = rest[0]
+        w, h = screen()
+        for _ in range(10):
+            hit, nodes = find(label, 2)
+            if hit is not None and hit[2][1] < h * 0.85:
+                print(f"Scrolled to {hit[0]!r}")
+                return 0
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * 0.75)), str(w // 2), str(int(h * 0.35)), "300")
+            time.sleep(0.8)
+        print(f"Not found while scrolling: {label!r}")
+        show_labels(dump())
+        return 1
     if cmd == "labels":
         show_labels(dump())
         return 0

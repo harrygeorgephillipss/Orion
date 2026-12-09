@@ -1,20 +1,30 @@
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
+import 'local/media_store.dart';
 import 'models.dart';
 import 'realtime.dart';
 
 /// Everything the screens need. Two implementations: [ApiRepository]
-/// (the real server) and [DemoRepository] (sample data on the phone only,
-/// always labelled as such in the UI).
+/// (an EPISTO server) and [LocalRepository] (everything kept on this phone,
+/// with sample people; always labelled as such in the UI).
 abstract class Repository {
-  bool get isDemo;
+  /// True when EPISTO runs on this phone only, with sample people.
+  bool get isLocal;
   String get myId;
   Stream<RealtimeEvent> get events;
   ValueListenable<LinkState> get linkState;
   String mediaUrl(String mediaId);
   Map<String, String> get mediaHeaders;
+
+  /// The image for a Story's or avatar's media id, or null when there is none.
+  ImageProvider? mediaImage(String mediaId);
+
+  /// Where attachments are kept. Null when attachments are not available
+  /// (with a server they need encrypted media upload, which is not built yet).
+  MediaStore? get media;
 
   // ── Me & profile ──────────────────────────────────────────────────────
   Future<Me> me();
@@ -31,6 +41,9 @@ abstract class Repository {
   Future<Conversation> conversation(String id);
   Future<List<ChatMessage>> messages(String conversationId, {int? before, int? after});
   Future<ChatMessage> send(String conversationId, MessageBody body, String clientMsgId);
+
+  /// Marks view-once media as opened; its file is deleted.
+  Future<void> viewOnceOpened(String conversationId, String messageId);
   Future<void> receipts(String conversationId, {int? delivered, int? read});
   Future<void> deleteMessage(String conversationId, String messageId);
   Future<Conversation> openDirect(String accountId);

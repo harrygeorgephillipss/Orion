@@ -141,10 +141,10 @@ class _StoryCard extends StatelessWidget {
     final s = group.stories.last;
     final name = group.isMe ? 'Your Story' : group.owner.displayName;
     Widget preview;
-    if (s.kind == 'photo' && s.mediaId != null && !repo.isDemo) {
-      preview = Image.network(
-        repo.mediaUrl(s.mediaId!),
-        headers: repo.mediaHeaders,
+    final image = s.kind == 'photo' && s.mediaId != null ? repo.mediaImage(s.mediaId!) : null;
+    if (image != null) {
+      preview = Image(
+        image: ResizeImage(image, width: 360, policy: ResizeImagePolicy.fit),
         fit: BoxFit.cover,
         errorBuilder: (context, error, stack) => Container(color: p.raised),
       );

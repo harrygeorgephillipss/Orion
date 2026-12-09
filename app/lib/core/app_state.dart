@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../app/config.dart';
 import 'api_client.dart';
 import 'api_repository.dart';
-import 'demo_repository.dart';
+import 'local/local_repository.dart';
+import 'local/local_store.dart';
+import 'local/media_store.dart';
 import 'models.dart';
+import 'notifier.dart';
 import 'passkey_service.dart';
 import 'repository.dart';
 import 'session_store.dart';
@@ -18,15 +22,43 @@ enum AuthStatus { unknown, unreachable, signedOut, recovery, signedIn }
 /// App-wide session state: who is signed in, against which server, and the
 /// repository every screen uses.
 class AppState extends ChangeNotifier {
-  AppState({SessionStore? store, PasskeyService? passkeys})
-      : store = store ?? SessionStore(),
-        passkeys = passkeys ?? PasskeyService();
+  AppState({
+    SessionStore? store,
+    PasskeyService? passkeys,
+    Future<LocalStore> Function()? openLocalStore,
+    Future<MediaStore?> Function()? openMedia,
+  })  : store = store ?? SessionStore(),
+        passkeys = passkeys ?? PasskeyService(),
+        _openLocalStore = openLocalStore ?? _sqlite,
+        _openMedia = openMedia ?? _files;
+
+  static Future<LocalStore> _sqlite() => SqliteStore.open();
+  static Future<MediaStore?> _files() => MediaStore.open();
 
   final SessionStore store;
   final PasskeyService passkeys;
+  final Future<LocalStore> Function() _openLocalStore;
+  final Future<MediaStore?> Function() _openMedia;
+
+  /// The chat on screen right now, so its messages do not also notify.
+  String? openConversationId;
+  bool foreground = true;
+
+  /// Notifications show who wrote and what (off by default).
+  bool previews = false;
+
+  /// A chat to open, e.g. after a notification was tapped.
+  final ValueNotifier<String?> openRequest = ValueNotifier<String?>(null);
+
+  /// A photo or video the camera returned while Android had closed EPISTO.
+  ({String conversationId, String path, bool video})? recoveredCapture;
 
   AuthStatus status = AuthStatus.unknown;
   Repository? _repo;
+
+  /// The last repository, kept after signing out so that screens still on
+  /// their way out can finish drawing.
+  Repository? _lastRepo;
   Me? me;
   String server = AppConfig.defaultServerUrl;
   ThemeMode themeMode = ThemeMode.dark;
@@ -36,9 +68,9 @@ class AppState extends ChangeNotifier {
   /// Codes shown once after sign-up or recovery; cleared when acknowledged.
   List<String>? pendingRecoveryCodes;
 
-  Repository get repo => _repo!;
+  Repository get repo => (_repo ?? _lastRepo)!;
   bool get hasRepo => _repo != null;
-  bool get isDemo => _repo?.isDemo ?? false;
+  bool get isLocal => _repo?.isLocal ?? false;
   bool get hasServer => server.isNotEmpty;
 
   String get _deviceName => Platform.isAndroid ? 'Android phone' : Platform.operatingSystem;
@@ -47,16 +79,51 @@ class AppState extends ChangeNotifier {
     server = (await store.server()) ?? AppConfig.defaultServerUrl;
     final theme = await store.theme();
     themeMode = switch (theme) { 'light' => ThemeMode.light, 'system' => ThemeMode.system, _ => ThemeMode.dark };
-    if (await store.demo()) {
-      await _startDemo();
-      return;
+    previews = await store.previews();
+    Notifier.instance.onOpen = (id) => openRequest.value = id;
+    await Notifier.instance.init();
+    if (await store.local()) {
+      await _startLocal();
+    } else {
+      final token = await store.token();
+      if (token == null || !hasServer) {
+        _set(AuthStatus.signedOut);
+        return;
+      }
+      await _startApi(token);
     }
-    final token = await store.token();
-    if (token == null || !hasServer) {
-      _set(AuthStatus.signedOut);
-      return;
+    if (status == AuthStatus.signedIn) {
+      final id = await Notifier.instance.launchConversation();
+      if (id != null) openRequest.value = id;
+      await _recoverCapture();
     }
-    await _startApi(token);
+  }
+
+  Future<void> notePendingCapture(String conversationId, {required bool video}) =>
+      store.setPendingCapture(jsonEncode({'c': conversationId, 'v': video}));
+
+  Future<void> clearPendingCapture() => store.setPendingCapture(null);
+
+  /// Phones short on memory may close EPISTO while the camera is open. The
+  /// photo or video is then handed back on the next start: reopen its chat.
+  Future<void> _recoverCapture() async {
+    if (!Platform.isAndroid || !isLocal) return;
+    final raw = await store.pendingCapture();
+    if (raw == null || raw.isEmpty) return;
+    await clearPendingCapture();
+    try {
+      final lost = await ImagePicker().retrieveLostData();
+      if (lost.isEmpty) return;
+      final f = lost.files?.firstOrNull ?? lost.file;
+      if (f == null) return;
+      final j = jMap(jsonDecode(raw));
+      final conv = jStr(j['c']);
+      if (conv.isEmpty) return;
+      recoveredCapture = (conversationId: conv, path: f.path, video: lost.type == RetrieveType.video || jBool(j['v']));
+      openRequest.value = conv;
+    } catch (e) {
+      debugPrint('EPISTO: could not recover a photo taken while the app was closed: $e');
+    }
   }
 
   Future<void> retry() async {
@@ -89,24 +156,82 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> _startDemo() async {
-    final demo = DemoRepository();
-    await _replaceRepo(demo);
-    me = await demo.me();
-    problem = null;
-    _set(AuthStatus.signedIn);
+  /// Opens EPISTO's on-phone data; [username] and [displayName] create the
+  /// profile when there is none yet.
+  Future<void> _startLocal({String? username, String? displayName}) async {
+    LocalStore? db;
+    try {
+      db = await _openLocalStore();
+      MediaStore? media;
+      try {
+        media = await _openMedia();
+      } catch (e) {
+        debugPrint('EPISTO: media storage unavailable: $e');
+      }
+      final local = await LocalRepository.open(db, media, username: username, displayName: displayName);
+      await _replaceRepo(local);
+      me = await local.me();
+      problem = null;
+      _set(AuthStatus.signedIn);
+    } catch (e) {
+      await db?.close().catchError((_) {});
+      problem = 'EPISTO could not open its storage on this phone. ${e is StateError ? e.message : e}';
+      _set(AuthStatus.signedOut);
+    }
   }
 
   Future<void> _replaceRepo(Repository? next) async {
     await _eventsSub?.cancel();
     final old = _repo;
     _repo = next;
+    _lastRepo = next ?? old ?? _lastRepo;
     if (old != null) await old.dispose();
     if (next != null) {
       _eventsSub = next.events.listen((e) {
         if (e.event == 'link.unauthorized') unawaited(signOut(message: 'This session was signed out from another device.'));
+        if (e.event == 'message.new') unawaited(_notify(e.data));
       });
     }
+  }
+
+  /// A notification for a new message, unless that chat is on screen. In
+  /// the app, the chat list updates by itself, so only messages for another
+  /// chat than the open one notify.
+  Future<void> _notify(Json data) async {
+    final r = _repo;
+    if (r == null) return;
+    final m = ChatMessage.fromJson(data);
+    if (m.senderId == r.myId || m.conversationId.isEmpty || !m.isVisible) return;
+    final open = openConversationId;
+    if (foreground && (open == null || open == m.conversationId)) return;
+    var title = 'EPISTO';
+    var body = 'New message';
+    if (previews) {
+      try {
+        final c = await r.conversation(m.conversationId);
+        final from = c.members.where((x) => x.account.id == m.senderId).map((x) => x.account.displayName).firstOrNull ?? 'New message';
+        title = c.isGroup ? '$from · ${c.displayTitle(r.myId)}' : from;
+        body = m.body.summary;
+      } catch (_) {}
+    }
+    await Notifier.instance.message(conversationId: m.conversationId, title: title, body: body);
+  }
+
+  void setForeground(bool on) {
+    foreground = on;
+    final id = openConversationId;
+    if (on && id != null) unawaited(Notifier.instance.clear(id));
+  }
+
+  void chatOpened(String? conversationId) {
+    openConversationId = conversationId;
+    if (conversationId != null) unawaited(Notifier.instance.clear(conversationId));
+  }
+
+  Future<void> setPreviews(bool on) async {
+    previews = on;
+    await store.setPreviews(on);
+    notifyListeners();
   }
 
   void _set(AuthStatus s) {
@@ -148,7 +273,7 @@ class AppState extends ChangeNotifier {
         'platform': Platform.operatingSystem,
       });
       await store.saveSession(token: jStr(res['token']), deviceId: jStr(res['deviceId']));
-      await store.setDemo(false);
+      await store.setLocal(false);
       pendingRecoveryCodes = jStrList(res['recoveryCodes']);
       await _startApi(jStr(res['token']));
     } finally {
@@ -168,7 +293,7 @@ class AppState extends ChangeNotifier {
         'platform': Platform.operatingSystem,
       });
       await store.saveSession(token: jStr(res['token']), deviceId: jStr(res['deviceId']));
-      await store.setDemo(false);
+      await store.setLocal(false);
       await _startApi(jStr(res['token']));
     } finally {
       api.close();
@@ -187,7 +312,7 @@ class AppState extends ChangeNotifier {
         'platform': Platform.operatingSystem,
       });
       await store.saveSession(token: jStr(res['token']), deviceId: jStr(res['deviceId']));
-      await store.setDemo(false);
+      await store.setLocal(false);
       await _startApi(jStr(res['token']));
     } finally {
       api.close();
@@ -206,9 +331,44 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> enterDemo() async {
-    await store.setDemo(true);
-    await _startDemo();
+  /// Starts EPISTO on this phone only, creating the profile.
+  Future<void> startOnPhone({required String displayName, required String username}) async {
+    await store.setLocal(true);
+    await _startLocal(username: username, displayName: displayName);
+    if (status != AuthStatus.signedIn) {
+      await store.setLocal(false);
+      throw StateError(problem ?? 'EPISTO could not start on this phone.');
+    }
+  }
+
+  /// Opens the profile already kept on this phone, if there is one.
+  Future<bool> resumeOnPhone() async {
+    LocalStore? db;
+    try {
+      db = await _openLocalStore();
+      final has = await LocalRepository.hasProfile(db);
+      await db.close();
+      db = null;
+      if (!has) return false;
+      await store.setLocal(true);
+      await _startLocal();
+      return status == AuthStatus.signedIn;
+    } catch (_) {
+      await db?.close().catchError((_) {});
+      return false;
+    }
+  }
+
+  /// Deletes everything EPISTO keeps on this phone and returns to the start.
+  Future<void> eraseOnPhone() async {
+    final r = _repo;
+    if (r is LocalRepository) await r.erase();
+    await store.setLocal(false);
+    await _replaceRepo(null);
+    me = null;
+    problem = null;
+    pendingRecoveryCodes = null;
+    _set(AuthStatus.signedOut);
   }
 
   Future<void> refreshMe() async {
@@ -226,7 +386,7 @@ class AppState extends ChangeNotifier {
     final r = _repo;
     if (r != null) await r.signOut();
     await store.clearSession();
-    await store.setDemo(false);
+    await store.setLocal(false);
     await _replaceRepo(null);
     me = null;
     pendingRecoveryCodes = null;

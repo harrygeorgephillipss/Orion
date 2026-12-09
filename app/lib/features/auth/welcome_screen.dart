@@ -3,15 +3,21 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
-import '../../app/config.dart';
 import '../../core/api_client.dart';
 import '../../core/app_state.dart';
 import '../../core/passkey_service.dart';
+import '../../core/permissions.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
+import '../intro/intro_view.dart';
 
-String _explain(Object e) => e is ApiException ? e.message : PasskeyService.explain(e);
+String _explain(Object e) {
+  if (e is ApiException) return e.message;
+  if (e is StateError) return e.message;
+  return PasskeyService.explain(e);
+}
 
+/// The first screen: the animated intro, then the ways in.
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
 
@@ -20,6 +26,246 @@ class WelcomeScreen extends StatefulWidget {
 }
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
+  bool _busy = false;
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) showToast(context, _explain(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Opens the profile kept on this phone, or sets one up.
+  Future<void> _getStarted() => _run(() async {
+        final state = AppScope.read(context);
+        if (await state.resumeOnPhone()) return;
+        if (mounted) context.push('/welcome/setup');
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    final state = AppScope.of(context);
+    final spinner = const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2));
+    final Widget actions;
+    if (!state.hasServer) {
+      actions = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton(onPressed: _busy ? null : _getStarted, child: _busy ? spinner : const Text('Get started')),
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: _busy ? null : () => showServerDialog(context), child: const Text('I have an EPISTO server')),
+          const SizedBox(height: 10),
+          Text(
+            'Without a server, EPISTO runs on this phone with sample people. Nothing is sent.',
+            textAlign: TextAlign.center,
+            style: EpType.footnote.copyWith(color: p.secondary),
+          ),
+        ],
+      );
+    } else {
+      actions = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.icon(
+            onPressed: _busy ? null : () => context.push('/welcome/create'),
+            icon: const Icon(Icons.key_rounded, size: 20),
+            label: const Text('Create account with a passkey'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: _busy ? null : () => _run(AppScope.read(context).signIn), child: _busy ? spinner : const Text('I already have an account')),
+          TextButton(
+            onPressed: () => context.push('/welcome/recover'),
+            child: Text('Lost your phone? Use a recovery code', style: EpType.footnote.copyWith(color: p.secondary)),
+          ),
+          TextButton(
+            onPressed: _busy ? null : _getStarted,
+            child: Text('Use EPISTO on this phone only', style: EpType.footnote.copyWith(color: p.secondary)),
+          ),
+        ],
+      );
+    }
+    return Scaffold(
+      body: IntroView(
+        actions: actions,
+        notice: state.problem == null ? null : EpNotice(icon: Icons.info_outline_rounded, text: state.problem!),
+      ),
+    );
+  }
+}
+
+/// The intro again, from Settings.
+class IntroPreviewScreen extends StatelessWidget {
+  const IntroPreviewScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final me = AppScope.of(context).me;
+    return Scaffold(
+      body: IntroView(
+        username: me?.account.username,
+        onClose: () => context.pop(),
+        actions: FilledButton(onPressed: () => context.pop(), child: const Text('Done')),
+      ),
+    );
+  }
+}
+
+/// Starting on this phone: a name and a username, kept only here.
+class SetupScreen extends StatefulWidget {
+  const SetupScreen({super.key});
+
+  @override
+  State<SetupScreen> createState() => _SetupScreenState();
+}
+
+class _SetupScreenState extends State<SetupScreen> {
+  final _name = TextEditingController();
+  final _username = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  static final _valid = RegExp(r'^[a-z][a-z0-9._]{2,29}$');
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _username.dispose();
+    super.dispose();
+  }
+
+  String get _cleanUsername => _username.text.trim().replaceFirst('@', '').toLowerCase();
+
+  String? _check() {
+    if (_name.text.trim().isEmpty) return 'Add your name';
+    final u = _cleanUsername;
+    if (u.length < 3) return 'Usernames have at least 3 characters';
+    if (!_valid.hasMatch(u)) return 'Start with a letter; use letters, numbers, _ and .';
+    return null;
+  }
+
+  Future<void> _continue() async {
+    final problem = _check();
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final state = AppScope.read(context);
+    try {
+      // Android asks once; previews stay hidden unless turned on in Settings.
+      await Permissions.request(AppPermission.notifications);
+      await state.startOnPhone(displayName: _name.text.trim(), username: _cleanUsername);
+    } catch (e) {
+      if (mounted) setState(() => _error = _explain(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22), onPressed: () => context.pop()),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(EpSpace.xxl, EpSpace.s, EpSpace.xxl, EpSpace.xxl),
+          children: [
+            Text('Make it yours', style: EpType.largeTitle.copyWith(color: p.ink)),
+            const SizedBox(height: EpSpace.s),
+            Text('No phone number. Just a name and a username.', style: EpType.callout.copyWith(color: p.secondary)),
+            const SizedBox(height: EpSpace.xxl),
+            _label(context, 'Your name'),
+            TextField(
+              controller: _name,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              onChanged: (_) => setState(() => _error = null),
+              style: EpType.body.copyWith(color: p.ink, fontWeight: FontWeight.w500),
+              decoration: const InputDecoration(hintText: 'Name'),
+            ),
+            const SizedBox(height: EpSpace.l),
+            _label(context, 'Username'),
+            TextField(
+              controller: _username,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              onChanged: (_) => setState(() => _error = null),
+              onSubmitted: (_) => _continue(),
+              style: EpType.body.copyWith(color: p.ink, fontWeight: FontWeight.w500),
+              decoration: InputDecoration(prefixText: '@', prefixStyle: EpType.body.copyWith(color: p.secondary), hintText: 'username'),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: EpSpace.s),
+                child: Text(_error!, style: EpType.footnote.copyWith(color: p.danger)),
+              ),
+            const SizedBox(height: EpSpace.xl),
+            Container(
+              padding: const EdgeInsets.all(EpSpace.l),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(EpRadius.medium)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.phone_android_rounded, color: p.ink, size: 22),
+                  const SizedBox(width: EpSpace.m),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('On this phone only', style: EpType.name.copyWith(color: p.ink)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Your chats, photos, voice messages and files are saved on this phone and stay when you close the app. '
+                          'The people here are samples, so nothing is sent. Connect an EPISTO server later for a real account with a passkey.',
+                          style: EpType.footnote.copyWith(color: p.secondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: EpSpace.xxl),
+            FilledButton(
+              onPressed: _busy ? null : _continue,
+              child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Continue'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Widget _label(BuildContext context, String text) => Padding(
+      padding: const EdgeInsets.only(bottom: EpSpace.s),
+      child: Text(text, style: EpType.footnote.copyWith(color: EpPalette.of(context).secondary, fontWeight: FontWeight.w500)),
+    );
+
+/// A new account on an EPISTO server, secured with a passkey.
+class CreateAccountScreen extends StatefulWidget {
+  const CreateAccountScreen({super.key});
+
+  @override
+  State<CreateAccountScreen> createState() => _CreateAccountScreenState();
+}
+
+class _CreateAccountScreenState extends State<CreateAccountScreen> {
   final _username = TextEditingController();
   final _name = TextEditingController();
   Timer? _debounce;
@@ -97,31 +343,23 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     await _run(() => state.register(username: _username.text.trim(), displayName: name));
   }
 
-  Future<void> _signIn() async {
-    if (!await _ensureServer() || !mounted) return;
-    final state = AppScope.read(context);
-    await _run(state.signIn);
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
     final state = AppScope.of(context);
     return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22), onPressed: () => context.pop()),
+      ),
       body: SafeArea(
+        top: false,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: EpSize.maxContentWidth),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(EpSpace.xxl, EpSpace.huge, EpSpace.xxl, EpSpace.xxl),
+              padding: const EdgeInsets.fromLTRB(EpSpace.xxl, EpSpace.s, EpSpace.xxl, EpSpace.xxl),
               children: [
-                Row(children: [
-                  const EpistoMark(size: 30),
-                  const SizedBox(width: EpSpace.s + 2),
-                  Text('EPISTO', style: EpType.name.copyWith(color: p.ink, letterSpacing: 3)),
-                ]),
-                const SizedBox(height: EpSpace.xxxl),
-                Text(AppConfig.tagline, style: EpType.largeTitle.copyWith(color: p.ink)),
+                Text('Create your account', style: EpType.largeTitle.copyWith(color: p.ink)),
                 const SizedBox(height: EpSpace.m),
                 Text(
                   'No phone number, ever. Your passkey — fingerprint, face or screen lock — is how you sign in.',
@@ -191,9 +429,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.fingerprint_rounded),
                   label: const Text('Create account with a passkey'),
                 ),
-                const SizedBox(height: EpSpace.m),
-                OutlinedButton(onPressed: _busy ? null : _signIn, child: const Text('I already have an account')),
-                TextButton(onPressed: () => context.go('/welcome/recover'), child: Text('Lost your phone? Use a recovery code', style: EpType.footnote.copyWith(color: p.secondary))),
                 const SizedBox(height: EpSpace.l),
                 Divider(color: p.hairline),
                 ListTile(
@@ -202,12 +437,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   subtitle: Text(state.hasServer ? state.server : 'Not set', style: EpType.footnote.copyWith(color: p.secondary)),
                   onTap: () => showServerDialog(context),
                 ),
-                ListTile(
-                  leading: const Icon(Icons.science_outlined),
-                  title: const Text('Explore with sample data'),
-                  subtitle: Text('Demo mode, on this phone only', style: EpType.footnote.copyWith(color: p.secondary)),
-                  onTap: _busy ? null : () => _run(state.enterDemo),
-                ),
               ],
             ),
           ),
@@ -215,11 +444,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
       ),
     );
   }
-
-  Widget _label(BuildContext context, String text) => Padding(
-        padding: const EdgeInsets.only(bottom: EpSpace.s),
-        child: Text(text, style: EpType.footnote.copyWith(color: EpPalette.of(context).secondary, fontWeight: FontWeight.w500)),
-      );
 }
 
 Future<void> showServerDialog(BuildContext context) async {
@@ -306,7 +530,11 @@ class _RecoverScreenState extends State<RecoverScreen> {
         automaticallyImplyLeading: false,
         leading: finishing
             ? null
-            : IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_ios_new_rounded), onPressed: () => context.go('/welcome')),
+            : IconButton(
+                tooltip: 'Back',
+                icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                onPressed: () => context.canPop() ? context.pop() : context.go('/welcome'),
+              ),
         title: const Text('Account recovery'),
       ),
       body: SafeArea(

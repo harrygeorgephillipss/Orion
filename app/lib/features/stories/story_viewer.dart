@@ -382,11 +382,11 @@ class _StoryContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (story.kind != 'text' && story.mediaId != null && !repo.isDemo) {
+    final image = story.kind != 'text' && story.mediaId != null ? repo.mediaImage(story.mediaId!) : null;
+    if (image != null) {
       return Stack(fit: StackFit.expand, children: [
-        Image.network(
-          repo.mediaUrl(story.mediaId!),
-          headers: repo.mediaHeaders,
+        Image(
+          image: image,
           fit: BoxFit.cover,
           loadingBuilder: (context, child, progress) => progress == null ? child : const EpLoading(),
           errorBuilder: (context, error, stack) => const Center(

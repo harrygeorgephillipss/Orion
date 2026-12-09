@@ -22,10 +22,12 @@ class _EpistoAppState extends State<EpistoApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.state.openRequest.addListener(_openRequested);
   }
 
   @override
   void dispose() {
+    widget.state.openRequest.removeListener(_openRequested);
     WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
@@ -33,7 +35,20 @@ class _EpistoAppState extends State<EpistoApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    widget.state.setForeground(state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) widget.state.onResume();
+  }
+
+  /// A tapped notification opens its chat.
+  void _openRequested() {
+    final id = widget.state.openRequest.value;
+    if (id == null || widget.state.status != AuthStatus.signedIn) return;
+    widget.state.openRequest.value = null;
+    if (widget.state.openConversationId == id) return;
+    // After the current frame, so a redirect that is under way finishes first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.state.status == AuthStatus.signedIn) _router.push('/chat/$id');
+    });
   }
 
   @override
@@ -49,26 +64,26 @@ class _EpistoAppState extends State<EpistoApp> with WidgetsBindingObserver {
           darkTheme: EpTheme.dark(),
           themeMode: widget.state.themeMode,
           routerConfig: _router,
-          builder: (context, child) => _Frame(demo: widget.state.isDemo, child: child ?? const SizedBox.shrink()),
+          builder: (context, child) => _Frame(local: widget.state.isLocal, child: child ?? const SizedBox.shrink()),
         ),
       ),
     );
   }
 }
 
-/// Adds the demo-mode banner above every screen while sample data is shown.
+/// Adds the on-phone banner above every screen while the people are samples.
 class _Frame extends StatelessWidget {
-  const _Frame({required this.demo, required this.child});
-  final bool demo;
+  const _Frame({required this.local, required this.child});
+  final bool local;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    if (!demo) return child;
+    if (!local) return child;
     final p = EpPalette.of(context);
     return Column(
       children: [
-        Container(color: p.raised, child: const SafeArea(bottom: false, child: DemoBanner())),
+        Container(color: p.raised, child: const SafeArea(bottom: false, child: LocalBanner())),
         Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: child)),
       ],
     );

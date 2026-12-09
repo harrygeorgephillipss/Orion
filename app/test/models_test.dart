@@ -55,6 +55,107 @@ void main() {
     });
   });
 
+  group('saved on the phone', () {
+    test('an attachment survives the envelope', () {
+      final a = Attachment(
+        id: 'a1',
+        kind: 'voice',
+        file: 'media/voice/a1.m4a',
+        name: 'voice.m4a',
+        mime: 'audio/mp4',
+        size: 12345,
+        durationMs: 7300,
+        waveform: const [0.1, 0.5, 1.0],
+        viewOnce: false,
+      );
+      final body = MessageBody(kind: 'voice', attachment: a, replyPreview: 'Hi');
+      final back = MessageBody.decode('dev-plain-v0', body.encode(), false);
+      expect(back.attachment!.durationMs, 7300);
+      expect(back.attachment!.waveform, [0.1, 0.5, 1.0]);
+      expect(back.attachment!.file, 'media/voice/a1.m4a');
+      expect(back.summary, 'Voice message (0:07)');
+      expect(back.replyPreview, 'Hi');
+    });
+
+    test('view once and opened are kept', () {
+      final a = Attachment(id: 'p', kind: 'photo', file: 'x.jpg', name: 'photo.jpg', mime: 'image/jpeg', size: 1, viewOnce: true, openedAt: DateTime(2026, 1, 2));
+      final back = Attachment.fromJson(a.toJson());
+      expect(back.viewOnce, isTrue);
+      expect(back.opened, isTrue);
+      expect(MessageBody(kind: 'photo', attachment: a).summary, 'Photo (view once)');
+    });
+
+    test('conversations, messages, stories and circles round-trip', () {
+      final c = Conversation.fromJson({
+        'id': 'c1',
+        'type': 'group',
+        'title': 'Night Readers',
+        'lastSeq': 9,
+        'unread': 3,
+        'createdAt': 1700000000000,
+        'lastMessageAt': 1700000500000,
+        'me': {'role': 'owner', 'state': 'active', 'readSeq': 6, 'archived': true},
+        'members': [
+          {'account': {'id': 'me', 'username': 'harry', 'displayName': 'Harry', 'epistoId': 'EPI-1'}, 'role': 'owner', 'state': 'active', 'deliveredSeq': 9, 'readSeq': 9},
+        ],
+      });
+      final c2 = Conversation.fromJson(jsonDecode(jsonEncode(c.toJson())));
+      expect(c2.title, 'Night Readers');
+      expect(c2.myRole, 'owner');
+      expect(c2.myReadSeq, 6);
+      expect(c2.archived, isTrue);
+      expect(c2.lastMessageAt, c.lastMessageAt);
+      expect(c2.members.single.account.epistoId, 'EPI-1');
+
+      final m = ChatMessage(
+        id: 'm1',
+        conversationId: 'c1',
+        seq: 3,
+        senderId: 'me',
+        clientMsgId: 'x',
+        kind: 'application',
+        scheme: 'dev-plain-v0',
+        body: const MessageBody(kind: 'text', text: 'Hello'),
+        createdAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+        deleted: false,
+      );
+      final m2 = ChatMessage.fromJson(jsonDecode(jsonEncode(m.toJson())));
+      expect(m2.body.text, 'Hello');
+      expect(m2.seq, 3);
+      expect(ChatMessage.fromJson(m.copyWith(deleted: true).toJson()).body.kind, 'deleted');
+
+      final s = Story(
+        id: 's',
+        ownerId: 'me',
+        kind: 'text',
+        text: 'Hi',
+        background: 'moss',
+        font: 'sans',
+        audience: 'shared',
+        createdAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(1700086400000),
+        viewed: true,
+        poll: const StoryPoll(question: 'Q', options: ['a', 'b'], counts: [1, 2], myVote: 1),
+      );
+      final s2 = Story.fromJson(jsonDecode(jsonEncode(s.toJson())));
+      expect(s2.background, 'moss');
+      expect(s2.poll!.counts, [1, 2]);
+      expect(s2.poll!.myVote, 1);
+
+      const circle = Circle(id: 'c', slug: 'c', name: 'C', description: 'd', visibility: 'public', memberCount: 3, interests: ['Music'], myRole: 'owner', myState: 'active');
+      final circle2 = Circle.fromJson(jsonDecode(jsonEncode(circle.toJson())));
+      expect(circle2.isMember, isTrue);
+      expect(Circle.fromJson(circle.copyWith(clearMembership: true).toJson()).isMember, isFalse);
+    });
+
+    test('sizes and durations read naturally', () {
+      expect(formatBytes(820), '820 B');
+      expect(formatBytes(4 * 1024 * 1024 + 300000), '4.3 MB');
+      expect(formatDuration(const Duration(seconds: 65)), '1:05');
+      expect(formatDuration(const Duration(hours: 1, minutes: 2, seconds: 3)), '1:02:03');
+    });
+  });
+
   test('client message ids are URL-safe and unique', () {
     final ids = {for (var i = 0; i < 500; i++) newClientMsgId()};
     expect(ids.length, 500);

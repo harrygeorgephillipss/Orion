@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../core/models.dart';
+import '../auth/welcome_screen.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
@@ -83,12 +84,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  Future<void> _confirmErase() async {
+    final state = AppScope.read(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Erase EPISTO on this phone?'),
+        content: const Text('This deletes your profile, every chat, photo, video, voice message and file, your Notes and Stories '
+            'from this phone. It cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: EpPalette.of(context).danger, foregroundColor: const Color(0xFFFFFFFF)),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Erase'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _act(state.eraseOnPhone);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
     final state = AppScope.of(context);
     final me = state.me;
     final repo = state.repo;
+    final local = repo.isLocal;
     final privacy = me?.privacy ?? const Privacy();
 
     Widget header(String t) => Padding(
@@ -158,7 +182,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: privacy.readReceipts,
             onChanged: (v) => _updatePrivacy(privacy.copyWith(readReceipts: v)),
           ),
+          header('THIS PHONE'),
+          ListTile(
+            leading: const Icon(Icons.verified_user_outlined),
+            title: const Text('Permissions'),
+            subtitle: Text('Camera, microphone and notifications', style: EpType.footnote.copyWith(color: p.secondary)),
+            trailing: Icon(Icons.chevron_right_rounded, color: p.secondary),
+            onTap: () => context.push('/settings/permissions'),
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.notifications_none_rounded),
+            title: const Text('Message previews'),
+            subtitle: Text(
+              state.previews ? 'Notifications show who wrote and what they said' : 'Notifications only say “New message”',
+              style: EpType.footnote.copyWith(color: p.secondary),
+            ),
+            value: state.previews,
+            onChanged: (v) => _act(() => state.setPreviews(v)),
+          ),
+          if (local)
+            ListTile(
+              leading: const Icon(Icons.storage_rounded),
+              title: const Text('Storage'),
+              subtitle: Text('Space used by photos, videos, voice messages and files', style: EpType.footnote.copyWith(color: p.secondary)),
+              trailing: Icon(Icons.chevron_right_rounded, color: p.secondary),
+              onTap: () => context.push('/settings/storage'),
+            ),
           header('SECURITY'),
+          if (local)
+            ListTile(
+              leading: const Icon(Icons.phone_android_rounded),
+              title: const Text('On this phone only'),
+              subtitle: Text(
+                'Your profile has no passkey or recovery codes: those belong to an account on an EPISTO server. '
+                'Everything is kept in EPISTO’s private storage on this phone, behind your phone’s screen lock, and is not backed up.',
+                style: EpType.footnote.copyWith(color: p.secondary),
+              ),
+            )
+          else
           Column(children: [
               AsyncView<List<PasskeyInfo>>(
                 load: repo.passkeys,
@@ -172,7 +233,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: TextButton(
                     onPressed: () => _act(() async {
                       await repo.addPasskey();
-                      if (mounted) showToast(context, 'Passkey added');
+                      if (!mounted) return;
+                      showToast(this.context, 'Passkey added');
                       await reload();
                     }),
                     child: const Text('Add'),
@@ -217,11 +279,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
           ]),
           ListTile(
-            leading: Icon(repo.isDemo ? Icons.science_outlined : Icons.lock_open_rounded),
+            leading: Icon(local ? Icons.phonelink_lock_outlined : Icons.lock_open_rounded),
             title: const Text('Message encryption'),
             subtitle: Text(
-              repo.isDemo
-                  ? 'Demo mode — nothing is sent.'
+              local
+                  ? 'Nothing is sent: the people here are samples, so messages never leave this phone.'
                   : 'Not end-to-end encrypted yet. This development build uses a labelled development envelope; MLS encryption is the next milestone.',
               style: EpType.footnote.copyWith(color: p.secondary),
             ),
@@ -233,24 +295,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const [('dark', 'Dark'), ('light', 'Light'), ('system', 'Match my phone')],
             (v) => state.setThemeMode(switch (v) { 'light' => ThemeMode.light, 'system' => ThemeMode.system, _ => ThemeMode.dark }),
           ),
+          ListTile(
+            leading: const Icon(Icons.auto_awesome_outlined),
+            title: const Text('Play the intro again'),
+            onTap: () => context.push('/intro'),
+          ),
           header('YOUR DATA'),
           ListTile(
             leading: const Icon(Icons.download_rounded),
             title: const Text('Export my data'),
-            subtitle: Text('Copies a JSON export of everything the server holds about you', style: EpType.footnote.copyWith(color: p.secondary)),
+            subtitle: Text(
+              local ? 'Copies a JSON copy of everything EPISTO keeps on this phone' : 'Copies a JSON export of everything the server holds about you',
+              style: EpType.footnote.copyWith(color: p.secondary),
+            ),
             onTap: () => _act(() async {
               final json = await repo.exportData();
               await Clipboard.setData(ClipboardData(text: json));
-              if (mounted) showToast(context, 'Export copied (${(json.length / 1024).toStringAsFixed(1)} KB)');
+              if (!mounted) return;
+              showToast(this.context, 'Export copied (${(json.length / 1024).toStringAsFixed(1)} KB)');
             }),
           ),
-          ListTile(
-            leading: Icon(Icons.delete_outline_rounded, color: p.danger),
-            title: Text('Delete account', style: TextStyle(color: p.danger)),
-            onTap: _confirmDelete,
-          ),
+          if (local)
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: p.danger),
+              title: Text('Erase EPISTO on this phone', style: TextStyle(color: p.danger)),
+              onTap: _confirmErase,
+            )
+          else
+            ListTile(
+              leading: Icon(Icons.delete_outline_rounded, color: p.danger),
+              title: Text('Delete account', style: TextStyle(color: p.danger)),
+              onTap: _confirmDelete,
+            ),
           header('ACCOUNT'),
-          if (!repo.isDemo)
+          if (local)
+            ListTile(
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('Connect an EPISTO server'),
+              subtitle: Text(
+                state.hasServer ? state.server : 'For a real account with a passkey. Your on-phone chats stay here.',
+                style: EpType.footnote.copyWith(color: p.secondary),
+              ),
+              onTap: () => showServerDialog(context),
+            )
+          else
             ListTile(
               leading: const Icon(Icons.dns_outlined),
               title: const Text('Server'),
@@ -258,14 +346,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ListTile(
             leading: const Icon(Icons.logout_rounded),
-            title: Text(repo.isDemo ? 'Leave demo mode' : 'Sign out'),
+            title: Text(local ? 'Leave on-phone mode' : 'Sign out'),
+            subtitle: local ? Text('Everything stays saved here for when you come back', style: EpType.footnote.copyWith(color: p.secondary)) : null,
             onTap: () async {
               await state.signOut();
               if (context.mounted) context.go('/welcome');
             },
           ),
           const SizedBox(height: EpSpace.xl),
-          Center(child: Text('EPISTO 0.1 · A quieter way to connect.', style: EpType.caption.copyWith(color: p.secondary))),
+          Center(child: Text('EPISTO 0.2 · A quieter way to connect.', style: EpType.caption.copyWith(color: p.secondary))),
         ],
       ),
     );
