@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
+import '../../core/lock/app_lock.dart';
 import '../../core/permissions.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
@@ -48,7 +49,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
   Future<void> _pick(ImageSource source) async {
     if (source == ImageSource.camera && !await Permissions.ensure(context, AppPermission.camera)) return;
     try {
-      final file = await ImagePicker().pickImage(source: source, maxWidth: 2160, maxHeight: 2160, imageQuality: 85);
+      final file = await awayFromEpisto(() => ImagePicker().pickImage(source: source, maxWidth: 2160, maxHeight: 2160, imageQuality: 85));
       if (file == null) return;
       final bytes = await file.readAsBytes();
       final mime = _sniff(bytes);

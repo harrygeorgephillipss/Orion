@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:episto/core/local/local_repository.dart';
 import 'package:episto/core/local/local_store.dart';
 import 'package:episto/core/local/media_store.dart';
 import 'package:episto/core/models.dart';
 import 'package:episto/core/repository.dart';
+import 'package:episto/core/sticker_pack.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -118,6 +120,42 @@ void main() {
     await r.erase();
     expect((await db.load()).isEmpty, isTrue);
     expect(await Directory('${dir.path}/media').exists(), isFalse);
+  });
+
+  test('your stickers: kept, sent as their own copy, deleted without touching chats', () async {
+    final r = await open(username: 'harry');
+    // A tiny PNG is enough: the collection does not decode it.
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4]);
+    final first = await r.addSticker(png);
+    final second = await r.addSticker(png);
+    expect((await r.stickers()).map((s) => s.id), [second.id, first.id], reason: 'newest first');
+    expect(first.file.startsWith('media/stickers/'), isTrue);
+
+    final a = await r.media!.stickerAttachment(first.file);
+    expect(a.kind, 'sticker');
+    expect(a.file, isNot(first.file));
+    final sent = await r.send('c-meera', MessageBody(kind: 'sticker', attachment: a), newClientMsgId());
+    expect(sent.body.summary, 'Sticker');
+
+    await r.deleteSticker(first.id);
+    expect((await r.stickers()).map((s) => s.id), [second.id]);
+    expect(await r.media!.fileOf(first.file).exists(), isFalse);
+    expect(await r.media!.fileFor(a).exists(), isTrue, reason: 'the sent copy stays in the chat');
+
+    // A sticker gets one of EPISTO's own stickers back.
+    await Future<void>.delayed(const Duration(milliseconds: 4200));
+    final reply = (await r.messages('c-meera')).last;
+    expect(reply.senderId, isNot('me'));
+    expect(reply.body.attachment?.isBuiltinSticker, isTrue);
+    expect(stickerPack.containsKey(reply.body.attachment!.sticker), isTrue);
+
+    await r.flush();
+    await r.dispose();
+    final again = await open();
+    expect((await again.stickers()).map((s) => s.id), [second.id]);
+    final saved = (await again.messages('c-meera')).where((m) => m.body.attachment?.isSticker ?? false).toList();
+    expect(saved.length, 2);
+    await again.dispose();
   });
 
   test('reports are not pretended to be sent', () async {

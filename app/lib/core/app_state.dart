@@ -11,6 +11,7 @@ import 'api_repository.dart';
 import 'local/local_repository.dart';
 import 'local/local_store.dart';
 import 'local/media_store.dart';
+import 'lock/app_lock.dart';
 import 'models.dart';
 import 'notifier.dart';
 import 'passkey_service.dart';
@@ -27,10 +28,12 @@ class AppState extends ChangeNotifier {
     PasskeyService? passkeys,
     Future<LocalStore> Function()? openLocalStore,
     Future<MediaStore?> Function()? openMedia,
+    AppLock? lock,
   })  : store = store ?? SessionStore(),
         passkeys = passkeys ?? PasskeyService(),
         _openLocalStore = openLocalStore ?? _sqlite,
-        _openMedia = openMedia ?? _files;
+        _openMedia = openMedia ?? _files,
+        _lockOverride = lock;
 
   static Future<LocalStore> _sqlite() => SqliteStore.open();
   static Future<MediaStore?> _files() => MediaStore.open();
@@ -39,6 +42,10 @@ class AppState extends ChangeNotifier {
   final PasskeyService passkeys;
   final Future<LocalStore> Function() _openLocalStore;
   final Future<MediaStore?> Function() _openMedia;
+  final AppLock? _lockOverride;
+
+  /// EPISTO's own PIN and fingerprint lock.
+  late final AppLock lock = _lockOverride ?? AppLock(store: store);
 
   /// The chat on screen right now, so its messages do not also notify.
   String? openConversationId;
@@ -76,6 +83,8 @@ class AppState extends ChangeNotifier {
   String get _deviceName => Platform.isAndroid ? 'Android phone' : Platform.operatingSystem;
 
   Future<void> bootstrap() async {
+    // First of all, so nothing is shown before the lock when it is on.
+    if (!lock.loaded) await lock.load();
     server = (await store.server()) ?? AppConfig.defaultServerUrl;
     final theme = await store.theme();
     themeMode = switch (theme) { 'light' => ThemeMode.light, 'system' => ThemeMode.system, _ => ThemeMode.dark };
@@ -365,6 +374,41 @@ class AppState extends ChangeNotifier {
     if (r is LocalRepository) await r.erase();
     await store.setLocal(false);
     await _replaceRepo(null);
+    await lock.forget();
+    me = null;
+    problem = null;
+    pendingRecoveryCodes = null;
+    _set(AuthStatus.signedOut);
+  }
+
+  /// For a forgotten app-lock PIN, which no one can look up or reset:
+  /// erases everything EPISTO keeps on this phone (also while signed out),
+  /// signs out of a server, and turns the lock off.
+  Future<void> startOver() async {
+    final r = _repo;
+    if (r is LocalRepository) {
+      await r.erase();
+    } else {
+      if (r != null) {
+        try {
+          await r.signOut();
+        } catch (e) {
+          debugPrint('EPISTO: could not reach the server to sign out: $e');
+        }
+      }
+      try {
+        final db = await _openLocalStore();
+        await db.erase();
+        final media = await _openMedia();
+        await media?.eraseAll();
+      } catch (e) {
+        debugPrint('EPISTO: could not erase on-phone data: $e');
+      }
+    }
+    await store.clearSession();
+    await store.setLocal(false);
+    await _replaceRepo(null);
+    await lock.forget();
     me = null;
     problem = null;
     pendingRecoveryCodes = null;

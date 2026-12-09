@@ -193,6 +193,41 @@ reads check expiry too, so nothing lingers until the job runs:
 | Deleted accounts | Removed immediately with everything keyed to them; their sent messages and Circle posts are wiped; the username is held for 30 days. |
 | Call records | Kept for call history (no media is ever stored). |
 
+## App lock
+
+EPISTO can be locked with its own PIN (Settings → App lock), separate from the
+phone's screen lock, so someone who knows the phone's PIN or picks up an
+unlocked phone still can't open EPISTO.
+
+- **Storage.** The PIN is never stored. EPISTO keeps a PBKDF2-HMAC-SHA256 hash
+  (random 16-byte salt, 30,000 rounds, computed off the UI thread) in
+  `flutter_secure_storage`, which encrypts it with a key held in the Android
+  Keystore. The implementation is checked against the published PBKDF2 test
+  vectors (`app/test/pin_hash_test.dart`). Comparison is constant-time.
+- **Guessing.** Five free tries, then each wrong PIN waits longer: 30 seconds,
+  1, 5 and 15 minutes, then an hour. The count survives restarting the app.
+- **Fingerprint.** Optional. Android only lets apps use the sensor through its
+  own prompt (BiometricPrompt via `local_auth`), which uses whichever sensor the
+  phone has. EPISTO asks for fingerprints only (`biometricOnly`), so the prompt
+  never falls back to the phone's screen lock; EPISTO's PIN is the other way
+  in. EPISTO learns only whether the check passed. Any fingerprint saved on the
+  phone can open EPISTO, and the settings screen says so.
+- **What it covers.** The lock covers every screen; the screens underneath keep
+  their state but are not drawn, can't be touched or reached by screen readers,
+  and Back leaves the app. Optionally, FLAG_SECURE keeps EPISTO out of the
+  recent-apps preview and out of screenshots. Notifications still follow the
+  message-preview setting (off by default), and the app warns when previews are
+  on.
+- **Limits.** App lock is access control, not encryption: the on-phone
+  database is protected by Android's app sandbox and file encryption, not by the
+  PIN. A 4 to 8 digit PIN cannot resist someone who has taken over the phone
+  itself (root access), because so few PINs exist. The settings screen says
+  this in plain words.
+- **Forgotten PIN.** There is no reset, because no one can read the PIN back.
+  "Forgot PIN?" offers to start over, which erases everything EPISTO keeps on
+  the phone (and signs out of a server account) before turning the lock off,
+  so starting over never opens the old data.
+
 ## Logs, analytics and notifications
 
 - Logs are structured JSON: start-up, errors (message plus four stack lines)

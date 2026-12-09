@@ -196,6 +196,19 @@ class ApiRepository implements Repository {
     return {for (final e in j.entries) if (e.value is bool) e.key: e.value as bool};
   }
 
+  // ── Stickers ──────────────────────────────────────────────────────────
+  // Sending a sticker is sending an image: with a server that needs the
+  // encrypted media upload this build doesn't have yet (like attachments).
+  @override
+  Future<List<Sticker>> stickers() async => const [];
+
+  @override
+  Future<Sticker> addSticker(Uint8List png) async =>
+      throw StateError('Stickers need encrypted media upload, which this build can’t do with an EPISTO server yet. They work fully in on-phone mode.');
+
+  @override
+  Future<void> deleteSticker(String id) async {}
+
   // ── Notes ─────────────────────────────────────────────────────────────
   @override
   Future<List<NoteItem>> noteTray() async => jList((await api.get('/v1/notes/tray'))['notes']).map(NoteItem.fromJson).toList();

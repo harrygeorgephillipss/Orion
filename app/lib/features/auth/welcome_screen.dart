@@ -178,61 +178,68 @@ class _SetupScreenState extends State<SetupScreen> {
       appBar: AppBar(
         leading: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22), onPressed: () => context.pop()),
       ),
+      // Continue stays in view, above the keyboard, on any size of phone.
       body: SafeArea(
         top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(EpSpace.xxl, EpSpace.s, EpSpace.xxl, EpSpace.xxl),
+        child: Column(
           children: [
-            Text('Make it yours', style: EpType.largeTitle.copyWith(color: p.ink)),
-            const SizedBox(height: EpSpace.s),
-            Text('No phone number. Just a name and a username.', style: EpType.callout.copyWith(color: p.secondary)),
-            const SizedBox(height: EpSpace.xxl),
-            _label(context, 'Your name'),
-            TextField(
-              controller: _name,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              onChanged: (_) => setState(() => _error = null),
-              style: EpType.body.copyWith(color: p.ink, fontWeight: FontWeight.w500),
-              decoration: const InputDecoration(hintText: 'Name'),
-            ),
-            const SizedBox(height: EpSpace.l),
-            _label(context, 'Username'),
-            TextField(
-              controller: _username,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.done,
-              onChanged: (_) => setState(() => _error = null),
-              onSubmitted: (_) => _continue(),
-              style: EpType.body.copyWith(color: p.ink, fontWeight: FontWeight.w500),
-              decoration: InputDecoration(prefixText: '@', prefixStyle: EpType.body.copyWith(color: p.secondary), hintText: 'username'),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: EpSpace.s),
-                child: Text(_error!, style: EpType.footnote.copyWith(color: p.danger)),
-              ),
-            const SizedBox(height: EpSpace.xl),
-            Container(
-              padding: const EdgeInsets.all(EpSpace.l),
-              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(EpRadius.medium)),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(EpSpace.xxl, EpSpace.s, EpSpace.xxl, EpSpace.l),
                 children: [
-                  Icon(Icons.phone_android_rounded, color: p.ink, size: 22),
-                  const SizedBox(width: EpSpace.m),
-                  Expanded(
-                    child: Column(
+                  Text('Make it yours', style: EpType.largeTitle.copyWith(color: p.ink)),
+                  const SizedBox(height: EpSpace.s),
+                  Text('No phone number. Just a name and a username.', style: EpType.callout.copyWith(color: p.secondary)),
+                  const SizedBox(height: EpSpace.xxl),
+                  _label(context, 'Your name'),
+                  TextField(
+                    controller: _name,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) => setState(() => _error = null),
+                    style: EpType.body.copyWith(color: p.ink, fontWeight: FontWeight.w500),
+                    decoration: const InputDecoration(hintText: 'Name'),
+                  ),
+                  const SizedBox(height: EpSpace.l),
+                  _label(context, 'Username'),
+                  TextField(
+                    controller: _username,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => setState(() => _error = null),
+                    onSubmitted: (_) => _continue(),
+                    style: EpType.body.copyWith(color: p.ink, fontWeight: FontWeight.w500),
+                    decoration: InputDecoration(prefixText: '@', prefixStyle: EpType.body.copyWith(color: p.secondary), hintText: 'username'),
+                  ),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: EpSpace.s),
+                      child: Text(_error!, style: EpType.footnote.copyWith(color: p.danger)),
+                    ),
+                  const SizedBox(height: EpSpace.xl),
+                  Container(
+                    padding: const EdgeInsets.all(EpSpace.l),
+                    decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(EpRadius.medium)),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('On this phone only', style: EpType.name.copyWith(color: p.ink)),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Your chats, photos, voice messages and files are saved on this phone and stay when you close the app. '
-                          'The people here are samples, so nothing is sent. Connect an EPISTO server later for a real account with a passkey.',
-                          style: EpType.footnote.copyWith(color: p.secondary),
+                        Icon(Icons.phone_android_rounded, color: p.ink, size: 22),
+                        const SizedBox(width: EpSpace.m),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('On this phone only', style: EpType.name.copyWith(color: p.ink)),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Your chats, photos, voice messages and files are saved on this phone and stay when you close the app. '
+                                'The people here are samples, so nothing is sent. Connect an EPISTO server later for a real account with a passkey.',
+                                style: EpType.footnote.copyWith(color: p.secondary),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -240,10 +247,15 @@ class _SetupScreenState extends State<SetupScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: EpSpace.xxl),
-            FilledButton(
-              onPressed: _busy ? null : _continue,
-              child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Continue'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(EpSpace.xxl, EpSpace.s, EpSpace.xxl, EpSpace.l),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _busy ? null : _continue,
+                  child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Continue'),
+                ),
+              ),
             ),
           ],
         ),

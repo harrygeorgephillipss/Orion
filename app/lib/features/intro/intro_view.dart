@@ -282,9 +282,9 @@ class _IntroViewState extends State<IntroView> with SingleTickerProviderStateMix
       for (var k = 0; k < 3; k++) {
         if (k == _page) {
           final local = t - _pageAt;
-          // The new page fades in just after the old one has faded out, so
-          // two texts never sit on top of each other.
-          final fade = _still ? 1.0 : _seg(local, 0.1, 0.38, Curves.ease);
+          // The new page fades in once the old one has faded out (0.22 s),
+          // so two texts never sit on top of each other.
+          final fade = _still ? 1.0 : _seg(local, 0.2, 0.36, Curves.ease);
           final slide = _still ? 0.0 : 44.0 * _dir * (1 - _seg(local, 0, 0.6, _ease));
           final off = _offset;
           final dim = (1 - off.abs() / (width * 0.9)).clamp(0.25, 1.0);

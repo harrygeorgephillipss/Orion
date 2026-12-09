@@ -66,6 +66,9 @@ abstract final class SampleWorld {
     'file': ['Got it, thank you.', 'Reading it tonight.'],
   };
 
+  /// What they send back when you send a sticker: one of EPISTO's own.
+  static const stickerReplies = ['haha', 'yay', 'okay', 'wow', 'thanks', 'hi'];
+
   static PublicAccount person(String id, PublicAccount me) => id == 'me' ? me : (people[id] ?? me);
 
   static Member member(PublicAccount me, String id, {String role = 'member', int seq = 0}) =>

@@ -10,6 +10,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/lock/app_lock.dart';
 import '../../core/models.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
@@ -741,13 +742,13 @@ List<double> squashLevels(List<double> samples, {int bars = 40}) {
 /// Saves a copy where the person chooses (Downloads, Pictures…).
 Future<bool> saveCopy(File file, String name) async {
   final bytes = await file.readAsBytes();
-  final out = await FilePicker.platform.saveFile(dialogTitle: 'Save to phone', fileName: name, bytes: bytes);
+  final out = await awayFromEpisto(() => FilePicker.platform.saveFile(dialogTitle: 'Save to phone', fileName: name, bytes: bytes));
   return out != null;
 }
 
 /// Opens the phone's share sheet (send to another app, or open with one).
 Future<void> shareFile(File file, Attachment a) async {
-  await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: a.mime, name: a.name)]));
+  await awayFromEpisto(() => SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: a.mime, name: a.name)])));
 }
 
 /// Full screen photo or video. Drag down to close. View-once media cannot

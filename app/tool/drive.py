@@ -49,10 +49,16 @@ def on_screen(node) -> bool:
     return 0 < x < w and 0 < y < h
 
 
+_DUMP_ERROR = ""
+
+
 def dump():
     """Returns [(label, class, (cx, cy), bounds)] for every node on screen."""
+    global _DUMP_ERROR
     for _ in range(3):
-        adb("shell", "uiautomator", "dump", "/sdcard/epx.xml")
+        out = adb("shell", "rm", "-f", "/sdcard/epx.xml") + adb("shell", "uiautomator", "dump", "/sdcard/epx.xml")
+        if "ERROR" in out or "rror" in out:
+            _DUMP_ERROR = out.strip()
         raw = adb("shell", "cat", "/sdcard/epx.xml")
         start = raw.find("<?xml")
         if start < 0:
@@ -98,6 +104,8 @@ def find(label: str, seconds: float):
 def show_labels(nodes) -> None:
     seen = [n[0] for n in nodes if n[0]]
     print("Visible labels: " + (" | ".join(seen[:80]) if seen else "(none: is the app in front?)"))
+    if not seen and _DUMP_ERROR:
+        print(f"uiautomator said: {_DUMP_ERROR}")
 
 
 def shot(name: str) -> None:

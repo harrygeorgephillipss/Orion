@@ -87,7 +87,12 @@ done
 grep -m1 -iE "rendering backend|Impeller|Skia" "$LOGFILE" || true
 adb uninstall "$PKG" > /dev/null
 
-# The same code with labels exposed, for the steps that need taps.
+# The same code with labels exposed, for the steps that need taps. The
+# driver reads the screen through uiautomator, which needs a screen that
+# settles, so animations are off from here (the intro shows its final state).
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global window_animation_scale 0
+adb shell settings put global animator_duration_scale 0
 adb install "$E2E" || { echo "E2E-FAIL: install the e2e build"; exit 1; }
 adb logcat -c
 start_log e2e
@@ -121,6 +126,17 @@ alive "after sending"
 drive shot conversation-reply
 step drive wait "Hello from the emulator" 5
 
+# 3b. A sticker from EPISTO's own set, through the sticker tray.
+drive hidekb
+step drive tap "Stickers"
+step drive tap "EPISTO stickers"
+drive shot sticker-tray
+step drive tap "Send Haha sticker"
+sleep 5
+drive shot sticker-sent
+step drive tap "Keyboard"
+drive hidekb
+
 # 4. The attachment menu.
 drive hidekb
 step drive tap "Attach"
@@ -142,15 +158,30 @@ step drive scrollto "Storage"
 step drive tap "Storage"
 drive shot storage
 drive back
+
+# 5b. App lock: EPISTO's own PIN (2580), separate from the phone's.
+step drive scrollto "App lock"
+step drive tap "App lock"
+step drive tap "Turn on app lock"
+for d in 2 5 8 0; do step drive tap "$d" 8; done
+step drive tap "Next"
+for d in 2 5 8 0; do step drive tap "$d" 8; done
+step drive wait "Change PIN" 20
+drive shot app-lock-on
+drive back
 drive back
 
-# 6. Close EPISTO completely and open it again: everything must still be there.
+# 6. Close EPISTO completely and open it again: it opens locked, the PIN
+# opens it, and everything is still there.
 adb shell am force-stop "$PKG"
 sleep 1
 adb shell am start -n "$PKG/.MainActivity"
 sleep 4
 alive "after restart"
-step drive wait "Chats" 15
+step drive wait "Enter your EPISTO PIN" 15
+drive shot lock-screen
+for d in 2 5 8 0; do step drive tap "$d" 8; done
+step drive wait "Chats" 20
 step drive tap "Meera Pillai"
 step drive wait "Hello from the emulator" 10
 drive shot after-restart

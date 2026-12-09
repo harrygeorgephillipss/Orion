@@ -15,6 +15,7 @@ import '../features/circles/circles_screen.dart';
 import '../features/discover/discover_screen.dart';
 import '../features/discover/requests_screen.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/settings/app_lock_screen.dart';
 import '../features/settings/permissions_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/storage_screen.dart';
@@ -98,6 +99,7 @@ GoRouter buildRouter(AppState state) {
       GoRoute(path: '/requests', builder: (c, s) => const RequestsScreen()),
       GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
       GoRoute(path: '/settings/permissions', builder: (c, s) => const PermissionsScreen()),
+      GoRoute(path: '/settings/lock', builder: (c, s) => const AppLockScreen()),
       GoRoute(path: '/settings/storage', builder: (c, s) => const StorageScreen()),
       GoRoute(path: '/edit-profile', builder: (c, s) => const EditProfileScreen()),
       GoRoute(path: '/calls', builder: (c, s) => const CallsScreen()),

@@ -36,6 +36,8 @@ every screen and a note in every chat say so.
 | Permissions (camera, microphone, notifications) | Operational — emulator tested | Asked when needed; Settings → Permissions shows each and links to the phone's settings. No storage, contacts or location permission is ever requested. |
 | Storage page, export, erase | Operational — emulator tested | Erase deletes the database and every file. |
 | Stories expiry | Operational | Expired Stories and their photos are deleted from storage, not just hidden. |
+| Custom stickers | Operational — emulator tested | Made from a photo (camera or gallery): pinch and drag to frame, circle, rounded or heart shape, white outline, a caption. Saved as 512 px PNGs in EPISTO's storage; a sent sticker is its own copy, so deleting either never affects the other. Received stickers can be saved to your own. |
+| EPISTO's own stickers | Operational — emulator tested | Twelve original stickers drawn by the app (no image files, no third-party art); only the sticker's name travels in a message. The sample people answer a sticker with one. |
 
 ## Accounts and security
 
@@ -48,6 +50,9 @@ every screen and a note in every chat say so.
 | Add more passkeys | Operational | Settings → Passkeys. Renaming and removing are server-only for now. |
 | Sessions and devices (list, sign out remotely) | Operational | |
 | Security activity log | Partial | Recorded by the server and returned by `/v1/security/events`; not shown in the app yet. |
+| App lock: EPISTO's own PIN | Operational — emulator tested | Settings → App lock. A 4 to 8 digit PIN separate from the phone's screen lock, kept only as a salted PBKDF2-HMAC-SHA256 hash in Android's Keystore-backed storage. Locks immediately or after 1, 5 or 30 minutes away; not while EPISTO's own camera, picker, share sheet or passkey prompt is open. Five free tries, then waits from 30 seconds to an hour. Forgotten PIN: start over (erases EPISTO on the phone). See SECURITY.md → App lock. |
+| App lock: fingerprint | Partial — not yet tried on a phone | Built on Android's own fingerprint prompt (BiometricPrompt, through `local_auth`), fingerprint only: it never offers the phone's screen lock instead. It uses whichever sensor the phone has, in the screen or on the back. Any fingerprint saved on the phone can open EPISTO. The emulator has no fingerprint to test it with. |
+| Hide EPISTO in recent apps | Operational | Optional, with the app lock: Android's FLAG_SECURE, which also blocks screenshots and screen recording in EPISTO. |
 | Data export | Operational | Settings → Export copies JSON. Message contents are not included. |
 | Delete account | Operational | Wipes sent messages and Circle posts, hands owned groups/Circles on, removes media files. |
 

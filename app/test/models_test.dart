@@ -85,6 +85,19 @@ void main() {
       expect(MessageBody(kind: 'photo', attachment: a).summary, 'Photo (view once)');
     });
 
+    test('stickers: EPISTO’s by name, yours as a file', () {
+      const pack = Attachment(id: 's', kind: 'sticker', file: '', name: 'Sticker', mime: '', size: 0, sticker: 'haha');
+      final back = MessageBody.decode('dev-plain-v0', const MessageBody(kind: 'sticker', attachment: pack).encode(), false);
+      expect(back.attachment!.isBuiltinSticker, isTrue);
+      expect(back.attachment!.sticker, 'haha');
+      expect(back.summary, 'Sticker');
+      const mine = Attachment(id: 'm', kind: 'sticker', file: 'media/stickers/a.png', name: 'sticker.png', mime: 'image/png', size: 9);
+      expect(Attachment.fromJson(mine.toJson()).isBuiltinSticker, isFalse);
+      expect(Attachment.fromJson(mine.toJson()).isSticker, isTrue);
+      final s = Sticker(id: 's1', file: 'media/stickers/a.png', createdAt: DateTime(2026, 12, 9));
+      expect(Sticker.fromJson(s.toJson()).file, s.file);
+    });
+
     test('conversations, messages, stories and circles round-trip', () {
       final c = Conversation.fromJson({
         'id': 'c1',

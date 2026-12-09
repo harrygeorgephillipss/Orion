@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../auth/welcome_screen.dart';
+import 'app_lock_screen.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
@@ -209,6 +210,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () => context.push('/settings/storage'),
             ),
           header('SECURITY'),
+          ListenableBuilder(
+            listenable: state.lock,
+            builder: (context, _) => ListTile(
+              leading: const Icon(Icons.lock_outline_rounded),
+              title: const Text('App lock'),
+              subtitle: Text(
+                !state.lock.enabled
+                    ? 'Off · lock EPISTO with its own PIN'
+                    : 'On · PIN${state.lock.fingerprint ? ' or fingerprint' : ''} · ${AppLockScreenLabels.after(state.lock.afterSeconds).toLowerCase()}',
+                style: EpType.footnote.copyWith(color: p.secondary),
+              ),
+              trailing: Icon(Icons.chevron_right_rounded, color: p.secondary),
+              onTap: () => context.push('/settings/lock'),
+            ),
+          ),
           if (local)
             ListTile(
               leading: const Icon(Icons.phone_android_rounded),

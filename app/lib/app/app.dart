@@ -1,10 +1,14 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
+import '../core/lock/app_lock.dart';
 import '../design/theme.dart';
 import '../design/tokens.dart';
 import '../design/widgets.dart';
+import '../features/lock/lock_screen.dart';
 import 'router.dart';
 
 class EpistoApp extends StatefulWidget {
@@ -17,6 +21,7 @@ class EpistoApp extends StatefulWidget {
 
 class _EpistoAppState extends State<EpistoApp> with WidgetsBindingObserver {
   late final GoRouter _router = buildRouter(widget.state);
+  late final _back = _LockAwareBackButtonDispatcher(widget.state.lock);
 
   @override
   void initState() {
@@ -36,7 +41,19 @@ class _EpistoAppState extends State<EpistoApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.state.setForeground(state == AppLifecycleState.resumed);
-    if (state == AppLifecycleState.resumed) widget.state.onResume();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        widget.state.lock.appReturned();
+        widget.state.onResume();
+      // Reached only on the way out (coming back passes through hidden and
+      // inactive, never paused), so a return can't count as leaving.
+      case AppLifecycleState.paused:
+        widget.state.lock.appLeft();
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
   }
 
   /// A tapped notification opens its chat.
@@ -63,11 +80,33 @@ class _EpistoAppState extends State<EpistoApp> with WidgetsBindingObserver {
           theme: EpTheme.light(),
           darkTheme: EpTheme.dark(),
           themeMode: widget.state.themeMode,
-          routerConfig: _router,
-          builder: (context, child) => _Frame(local: widget.state.isLocal, child: child ?? const SizedBox.shrink()),
+          routeInformationProvider: _router.routeInformationProvider,
+          routeInformationParser: _router.routeInformationParser,
+          routerDelegate: _router.routerDelegate,
+          backButtonDispatcher: _back,
+          builder: (context, child) => LockGate(
+            state: widget.state,
+            child: _Frame(local: widget.state.isLocal, child: child ?? const SizedBox.shrink()),
+          ),
         ),
       ),
     );
+  }
+}
+
+/// While EPISTO is locked, the Back button leaves EPISTO (as on the phone's
+/// own lock screen) instead of moving through the screens underneath.
+class _LockAwareBackButtonDispatcher extends RootBackButtonDispatcher {
+  _LockAwareBackButtonDispatcher(this.lock);
+  final AppLock lock;
+
+  @override
+  Future<bool> didPopRoute() {
+    if (lock.locked) {
+      SystemNavigator.pop();
+      return SynchronousFuture(true);
+    }
+    return super.didPopRoute();
   }
 }
 

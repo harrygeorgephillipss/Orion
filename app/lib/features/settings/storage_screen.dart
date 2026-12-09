@@ -28,6 +28,7 @@ class _StorageScreenState extends State<StorageScreen> {
     'voice': ('Voice messages', Icons.mic_none_rounded),
     'files': ('Documents', Icons.description_outlined),
     'stories': ('Story photos', Icons.auto_stories_outlined),
+    'stickers': ('Stickers', Icons.emoji_emotions_outlined),
   };
 
   @override

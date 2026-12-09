@@ -13,6 +13,7 @@ class SessionStore {
   static const _local = 'episto.local';
   static const _previews = 'episto.previews';
   static const _capture = 'episto.pendingCapture';
+  static const _lock = 'episto.lock';
 
   Future<String?> token() => _read(_token);
   Future<String?> deviceId() => _read(_device);
@@ -26,6 +27,9 @@ class SessionStore {
 
   /// What the camera was opened for, in case Android closes EPISTO meanwhile.
   Future<String?> pendingCapture() => _read(_capture);
+
+  /// The app lock's settings (the PIN only as a salted hash).
+  Future<String?> lockSettings() => _read(_lock);
 
   Future<void> saveSession({required String token, required String deviceId}) async {
     await _s.write(key: _token, value: token);
@@ -51,6 +55,8 @@ class SessionStore {
       // Only a convenience: losing it loses nothing else.
     }
   }
+
+  Future<void> setLockSettings(String? value) => value == null ? _s.delete(key: _lock) : _s.write(key: _lock, value: value);
 
   Future<String?> _read(String key) async {
     try {

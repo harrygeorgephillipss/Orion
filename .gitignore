@@ -6,7 +6,8 @@ server/data/
 *.db-shm
 
 # Flutter / Android (platform files are generated in CI; only the
-# customised ones below android/app/src/main are committed)
+# customised ones below android/app/src/main are committed, including
+# MainActivity.kt, a FlutterFragmentActivity for the app lock)
 app/.dart_tool/
 app/.flutter-plugins
 app/.flutter-plugins-dependencies
@@ -28,7 +29,6 @@ app/android/build.gradle.kts
 app/android/settings.gradle
 app/android/settings.gradle.kts
 app/android/gradle.properties
-app/android/app/src/main/kotlin/
 app/android/app/src/main/java/
 app/android/app/src/debug/
 app/android/app/src/profile/

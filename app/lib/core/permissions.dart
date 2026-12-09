@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'lock/app_lock.dart';
+
 /// What EPISTO may use on this phone. Each is asked for at the moment it is
 /// needed, with the reason in the app's words first.
 enum AppPermission {
@@ -81,6 +83,7 @@ abstract final class Permissions {
 
   static Future<bool> openSettings() async {
     try {
+      leavingEpisto();
       return await openAppSettings();
     } catch (_) {
       return false;

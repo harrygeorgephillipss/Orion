@@ -38,6 +38,7 @@ class LocalRepository implements Repository {
   final List<Story> _stories = [];
   final List<Circle> _circles = [];
   final List<CirclePost> _posts = [];
+  final List<Sticker> _stickers = [];
   final Map<String, Set<String>> _sets = {};
   int _replyIndex = 0;
 
@@ -128,6 +129,7 @@ class LocalRepository implements Repository {
     _stories.addAll(snap[T.stories].map(Story.fromJson));
     _circles.addAll(snap[T.circles].map(Circle.fromJson));
     _posts.addAll(snap[T.posts].map(CirclePost.fromJson));
+    _stickers.addAll(snap[T.stickers].map(Sticker.fromJson));
   }
 
   StoreOp _meOp() => StoreOp.put(T.kv, 'me', {'key': 'me', 'value': _me.toJson()});
@@ -406,8 +408,18 @@ class LocalRepository implements Repository {
       final cc = _convs[conversationId];
       if (list == null || cc == null) return;
       final kind = sent.body.attachment?.kind;
-      final pool = kind == null ? SampleWorld.replies : (SampleWorld.mediaReplies[kind] ?? SampleWorld.replies);
-      final text = pool[_replyIndex++ % pool.length];
+      final MessageBody body;
+      if (kind == 'sticker') {
+        // A sticker gets a sticker back.
+        final name = SampleWorld.stickerReplies[_replyIndex++ % SampleWorld.stickerReplies.length];
+        body = MessageBody(
+          kind: 'sticker',
+          attachment: Attachment(id: 'r-$name-${DateTime.now().microsecondsSinceEpoch}', kind: 'sticker', file: '', name: 'Sticker', mime: '', size: 0, sticker: name),
+        );
+      } else {
+        final pool = kind == null ? SampleWorld.replies : (SampleWorld.mediaReplies[kind] ?? SampleWorld.replies);
+        body = MessageBody(kind: 'text', text: pool[_replyIndex++ % pool.length]);
+      }
       final reply = ChatMessage(
         id: 'm-${DateTime.now().microsecondsSinceEpoch}',
         conversationId: conversationId,
@@ -416,7 +428,7 @@ class LocalRepository implements Repository {
         clientMsgId: 'r-${DateTime.now().microsecondsSinceEpoch}',
         kind: 'application',
         scheme: 'dev-plain-v0',
-        body: MessageBody(kind: 'text', text: text),
+        body: body,
         createdAt: DateTime.now(),
         deleted: false,
       );
@@ -558,6 +570,31 @@ class LocalRepository implements Repository {
   @override
   Future<Map<String, bool>> presence(List<String> accountIds) async =>
       {for (final id in accountIds) if (_relationship(id) == 'connected') id: SampleWorld.online.contains(id)};
+
+  // ── Stickers ──────────────────────────────────────────────────────────
+  @override
+  Future<List<Sticker>> stickers() async => _stickers.reversed.toList();
+
+  @override
+  Future<Sticker> addSticker(Uint8List png) async {
+    final m = media;
+    if (m == null) throw StateError('EPISTO can’t keep files on this phone right now.');
+    final file = await m.saveSticker(png);
+    final s = Sticker(id: 's-${DateTime.now().microsecondsSinceEpoch}', file: file, createdAt: DateTime.now());
+    _stickers.add(s);
+    _save([StoreOp.put(T.stickers, s.id, s.toJson())]);
+    return s;
+  }
+
+  @override
+  Future<void> deleteSticker(String id) async {
+    final i = _stickers.indexWhere((s) => s.id == id);
+    if (i < 0) return;
+    final s = _stickers.removeAt(i);
+    _save([StoreOp.delete(T.stickers, id)]);
+    // Messages have their own copies, so sent stickers stay in the chats.
+    await media?.delete(s.file);
+  }
 
   // ── Notes ───────────────────────────────────────────────────────────────
   @override
@@ -994,6 +1031,7 @@ class LocalRepository implements Repository {
       'notes': [for (final n in _notes.where((n) => n.isMe)) n.note.toJson()],
       'stories': [for (final s in _stories.where((s) => s.ownerId == 'me')) s.toJson()],
       'circles': [for (final c in _circles.where((c) => c.isMember)) c.toJson()],
+      'stickers': [for (final s in _stickers) s.toJson()],
     };
     return const JsonEncoder.withIndent('  ').convert(out);
   }

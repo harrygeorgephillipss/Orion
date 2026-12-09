@@ -1,6 +1,8 @@
 import 'package:passkeys/authenticator.dart';
 import 'package:passkeys/types.dart';
 
+import 'lock/app_lock.dart';
+
 /// Bridges the server's WebAuthn options to Android Credential Manager (via
 /// the `passkeys` package) and returns the standard WebAuthn JSON response.
 class PasskeyService {
@@ -11,14 +13,14 @@ class PasskeyService {
   PasskeyAuthenticator get _auth => _instance ??= PasskeyAuthenticator();
 
   Future<Map<String, dynamic>> create(Map<String, dynamic> publicKey) async {
-    final res = await _auth.register(RegisterRequestType.fromJson(publicKey));
+    final res = await awayFromEpisto(() => _auth.register(RegisterRequestType.fromJson(publicKey)));
     return res.toJson();
   }
 
   Future<Map<String, dynamic>> get(Map<String, dynamic> publicKey) async {
-    final res = await _auth.authenticate(
-      AuthenticateRequestType.fromJson(publicKey, preferImmediatelyAvailableCredentials: false),
-    );
+    final res = await awayFromEpisto(() => _auth.authenticate(
+          AuthenticateRequestType.fromJson(publicKey, preferImmediatelyAvailableCredentials: false),
+        ));
     return res.toJson();
   }
 

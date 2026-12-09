@@ -57,6 +57,14 @@ abstract class Repository {
   /// Online status for people you are connected with (others are omitted).
   Future<Map<String, bool>> presence(List<String> accountIds);
 
+  // ── Stickers ──────────────────────────────────────────────────────────
+  /// Stickers you made or saved, newest first. Kept on this phone.
+  Future<List<Sticker>> stickers();
+
+  /// Adds a sticker (a 512 × 512 PNG) to your collection.
+  Future<Sticker> addSticker(Uint8List png);
+  Future<void> deleteSticker(String id);
+
   // ── Notes ─────────────────────────────────────────────────────────────
   Future<List<NoteItem>> noteTray();
   Future<void> postNote(String text, {String audience = 'connections', String? prompt});

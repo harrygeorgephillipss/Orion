@@ -15,7 +15,8 @@ abstract final class T {
   static const stories = 'stories';
   static const circles = 'circles';
   static const posts = 'posts';
-  static const all = [kv, conversations, messages, notes, stories, circles, posts];
+  static const stickers = 'stickers';
+  static const all = [kv, conversations, messages, notes, stories, circles, posts, stickers];
 }
 
 /// One change to the database.
@@ -74,12 +75,20 @@ class SqliteStore implements LocalStore {
   final Database _db;
   final String _path;
 
-  static const _version = 1;
+  /// 1: EPISTO 0.2. 2: adds your sticker collection.
+  static const _version = 2;
 
   static Future<SqliteStore> open({String name = 'episto.db'}) async {
     final path = p.join(await getDatabasesPath(), name);
-    final db = await openDatabase(path, version: _version, onCreate: _create);
+    final db = await openDatabase(path, version: _version, onCreate: _create, onUpgrade: _upgrade);
     return SqliteStore._(db, path);
+  }
+
+  /// Brings a database from an earlier EPISTO up to date, keeping everything in it.
+  static Future<void> _upgrade(Database db, int from, int to) async {
+    if (from < 2) {
+      await db.execute('CREATE TABLE IF NOT EXISTS ${T.stickers} (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
+    }
   }
 
   static Future<void> _create(Database db, int version) async {
@@ -94,6 +103,7 @@ class SqliteStore implements LocalStore {
     b.execute('CREATE TABLE ${T.circles} (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     b.execute('CREATE TABLE ${T.posts} (id TEXT PRIMARY KEY, data TEXT NOT NULL, '
         'channel_id TEXT NOT NULL, created_at INTEGER NOT NULL)');
+    b.execute('CREATE TABLE ${T.stickers} (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     await b.commit(noResult: true);
   }
 

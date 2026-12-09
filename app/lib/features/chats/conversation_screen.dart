@@ -13,12 +13,16 @@ import 'package:record/record.dart';
 
 import '../../core/app_state.dart';
 import '../../core/local/media_store.dart';
+import '../../core/lock/app_lock.dart';
 import '../../core/models.dart';
 import '../../core/permissions.dart';
 import '../../core/repository.dart';
+import '../../core/sticker_pack.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
+import '../stickers/sticker_art.dart';
+import '../stickers/sticker_panel.dart';
 import 'media_widgets.dart';
 
 enum _Tick { pending, sent, delivered, read, failed }
@@ -47,7 +51,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
   ChatMessage? _replyTo;
   bool? _peerOnline;
   final _text = TextEditingController();
+  final _textFocus = FocusNode();
   final _scroll = ScrollController();
+
+  /// The sticker tray is open in place of the keyboard.
+  bool _stickers = false;
   StreamSubscription<RealtimeEvent>? _sub;
 
   // Attachments: saving progress per message, and what to retry if saving fails.
@@ -69,6 +77,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _app.chatOpened(widget.conversationId);
     _sub = _repo.events.listen(_onEvent);
     _scroll.addListener(_onScroll);
+    _textFocus.addListener(() {
+      if (_textFocus.hasFocus && _stickers && mounted) setState(() => _stickers = false);
+    });
     _load();
     WidgetsBinding.instance.addPostFrameCallback((_) => _resumeCapture());
   }
@@ -80,6 +91,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _typingClear?.cancel();
     if (_text.text.isNotEmpty) _repo.typing(widget.conversationId, false);
     _text.dispose();
+    _textFocus.dispose();
     _scroll.dispose();
     _voice.dispose();
     final rec = _rec;
@@ -425,11 +437,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
         case 'video':
           await _capture(video: choice == 'video');
         case 'gallery':
-          final x = await _picker.pickMedia();
+          final x = await awayFromEpisto(() => _picker.pickMedia());
           if (x == null || !mounted) return;
           await _review(x.path, _looksLikeVideo(x.path) ? 'video' : 'photo');
         case 'file':
-          final res = await FilePicker.platform.pickFiles(withData: false);
+          final res = await awayFromEpisto(() => FilePicker.platform.pickFiles(withData: false));
           final f = res?.files.firstOrNull;
           if (f == null || f.path == null || !mounted) return;
           _sendFile(f.path!, f.name);
@@ -456,9 +468,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
     await _app.notePendingCapture(widget.conversationId, video: video);
     final XFile? x;
     try {
-      x = video
-          ? await _picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(minutes: 5))
-          : await _picker.pickImage(source: ImageSource.camera, requestFullMetadata: false);
+      x = await awayFromEpisto(() => video
+          ? _picker.pickVideo(source: ImageSource.camera, maxDuration: const Duration(minutes: 5))
+          : _picker.pickImage(source: ImageSource.camera, requestFullMetadata: false));
     } finally {
       await _app.clearPendingCapture();
     }
@@ -554,6 +566,109 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _queueAttachment(_bodyFor('file', preview), (onProgress) => media.saveFile(path, name: name, onProgress: onProgress));
   }
 
+  // ── Stickers ──────────────────────────────────────────────────────────
+  void _toggleStickers() {
+    if (_media == null) {
+      _showStickerInfo();
+      return;
+    }
+    if (_stickers) {
+      setState(() => _stickers = false);
+      _textFocus.requestFocus();
+    } else {
+      FocusScope.of(context).unfocus();
+      setState(() => _stickers = true);
+    }
+  }
+
+  void _showStickerInfo() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Stickers need encrypted upload'),
+        content: const Text('A sticker is a picture, so with an EPISTO server it would be encrypted on your phone and uploaded, '
+            'like photos. This build can’t do that with a server yet. In on-phone mode you can make, keep and send stickers.'),
+        actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  /// Adds a message straight away and sends it.
+  Future<void> _sendPending(MessageBody body) async {
+    final clientMsgId = newClientMsgId();
+    final pending = ChatMessage(
+      id: 'pending-$clientMsgId',
+      conversationId: widget.conversationId,
+      seq: _pendingBase + _pendingCounter++,
+      senderId: _myId,
+      clientMsgId: clientMsgId,
+      kind: 'application',
+      scheme: 'dev-plain-v0',
+      body: body,
+      createdAt: DateTime.now(),
+      deleted: false,
+      sendState: SendState.pending,
+    );
+    setState(() {
+      _messages.add(pending);
+      _replyTo = null;
+    });
+    await _deliver(pending);
+  }
+
+  /// One of your stickers: the message gets its own copy of the image.
+  Future<void> _sendSticker(Sticker s) async {
+    final media = _media;
+    if (media == null) return;
+    HapticFeedback.selectionClick();
+    final Attachment a;
+    try {
+      a = await media.stickerAttachment(s.file);
+    } catch (_) {
+      if (mounted) showToast(context, 'This sticker is no longer on this phone.');
+      return;
+    }
+    if (!mounted) return;
+    await _sendPending(_bodyFor('sticker', a));
+  }
+
+  /// One of EPISTO's stickers: only its name travels.
+  Future<void> _sendPackSticker(String name) async {
+    HapticFeedback.selectionClick();
+    final a = Attachment(id: MediaStore.newId(), kind: 'sticker', file: '', name: 'Sticker', mime: '', size: 0, sticker: name);
+    await _sendPending(_bodyFor('sticker', a));
+  }
+
+  Future<void> _saveToMyStickers(File file) async {
+    try {
+      await _repo.addSticker(await file.readAsBytes());
+      if (mounted) showToast(context, 'Added to your stickers');
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+    }
+  }
+
+  void _stickerActions(File file) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const SizedBox(height: EpSpace.l),
+          Image.file(file, width: 180, height: 180, fit: BoxFit.contain),
+          const SizedBox(height: EpSpace.s),
+          ListTile(
+            leading: const Icon(Icons.add_reaction_outlined),
+            title: const Text('Save to my stickers'),
+            onTap: () {
+              Navigator.of(sheetContext).pop();
+              _saveToMyStickers(file);
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
   // ── Voice messages ────────────────────────────────────────────────────
   Future<void> _startRecording() async {
     if (_rec != null || _media == null) return;
@@ -633,6 +748,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         return;
       }
     }
+    if (a.isBuiltinSticker) return;
     final file = media.fileFor(a);
     if (!await file.exists()) {
       if (mounted) showToast(context, 'This file is no longer on this phone.');
@@ -640,6 +756,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     if (!mounted) return;
     switch (a.kind) {
+      case 'sticker':
+        _stickerActions(file);
       case 'photo':
       case 'video':
         await MediaViewerScreen.open(
@@ -732,7 +850,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   Navigator.of(sheetContext).pop();
                 },
               ),
-            if (!m.deleted && m.sendState == SendState.sent && m.body.attachment != null && !m.body.attachment!.viewOnce && _media != null) ...[
+            if (!m.deleted && m.sendState == SendState.sent && (m.body.attachment?.isSticker ?? false) && !m.body.attachment!.isBuiltinSticker && _media != null)
+              ListTile(
+                leading: const Icon(Icons.add_reaction_outlined),
+                title: const Text('Save to my stickers'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _saveToMyStickers(_media!.fileFor(m.body.attachment!));
+                },
+              ),
+            if (!m.deleted &&
+                m.sendState == SendState.sent &&
+                m.body.attachment != null &&
+                !m.body.attachment!.viewOnce &&
+                !m.body.attachment!.isBuiltinSticker &&
+                _media != null) ...[
               ListTile(
                 leading: const Icon(Icons.ios_share_rounded),
                 title: const Text('Share'),
@@ -886,7 +1018,12 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     if (_typingFrom != null) entries.add(const _TypingBubble(key: ValueKey('typing')));
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_stickers,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _stickers) setState(() => _stickers = false);
+      },
+      child: Scaffold(
       appBar: AppBar(
         toolbarHeight: 74,
         centerTitle: true,
@@ -965,8 +1102,20 @@ class _ConversationScreenState extends State<ConversationScreen> {
               recording: _rec,
               onRecord: _media == null ? null : _startRecording,
               onStopRecording: (send) => _stopRecording(send: send),
+              focusNode: _textFocus,
+              stickersOpen: _stickers,
+              onStickers: _toggleStickers,
+            ),
+          if (_stickers && !c.isRequest && _rec == null)
+            ColoredBox(
+              color: p.bar,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+                child: StickerPanel(repo: _repo, onSendMine: _sendSticker, onSendPack: _sendPackSticker),
+              ),
             ),
         ],
+      ),
       ),
     );
   }
@@ -1090,6 +1239,14 @@ class _Bubble extends StatelessWidget {
           ],
         ),
       );
+    } else if (a.isSticker) {
+      bubble = _StickerBubble(
+        a: a,
+        file: a.isBuiltinSticker ? null : media?.fileFor(a),
+        mine: mine,
+        quote: quote,
+        meta: metaRow(p.secondary, p.ink),
+      );
     } else if (a.viewOnce && a.isVisual) {
       bubble = _OnceBubble(a: a, mine: mine, bg: bg, fg: fg, meta: meta, radius: radius, saving: saving, progress: progress, quote: quote, metaRow: metaRow(meta, fg));
     } else if (a.isVisual) {
@@ -1128,7 +1285,11 @@ class _Bubble extends StatelessWidget {
     }
 
     final who = mine ? 'You' : (senderName ?? 'They');
-    final said = a == null ? 'said ${body.text}' : 'sent ${body.summary}';
+    final said = a == null
+        ? 'said ${body.text}'
+        : a.isBuiltinSticker
+            ? 'sent a ${stickerPack[a.sticker] ?? ''} sticker'
+            : 'sent ${body.summary}';
     return Padding(
       padding: EdgeInsets.only(top: firstInGroup ? 10 : 2),
       child: Column(
@@ -1172,6 +1333,59 @@ class _Bubble extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// A sticker: no bubble around it, the time underneath.
+class _StickerBubble extends StatelessWidget {
+  const _StickerBubble({required this.a, required this.file, required this.mine, required this.quote, required this.meta});
+  final Attachment a;
+  final File? file;
+  final bool mine;
+  final Widget? quote;
+  final Widget meta;
+
+  static const side = 148.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    final Widget art;
+    if (a.isBuiltinSticker) {
+      art = EpistoSticker(name: a.sticker!, size: side);
+    } else if (file == null) {
+      art = const SizedBox.square(dimension: side);
+    } else {
+      art = Image.file(
+        file!,
+        width: side,
+        height: side,
+        fit: BoxFit.contain,
+        cacheWidth: 512,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => SizedBox.square(dimension: side, child: Icon(Icons.broken_image_outlined, color: p.secondary)),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        if (quote != null)
+          Container(
+            constraints: const BoxConstraints(maxWidth: 240),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(color: mine ? p.bubbleOut : p.bubbleIn, borderRadius: BorderRadius.circular(EpRadius.medium)),
+            child: quote,
+          ),
+        art,
+        const SizedBox(height: 2),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(9)),
+          child: meta,
+        ),
+      ],
     );
   }
 }
@@ -1751,6 +1965,9 @@ class _Composer extends StatelessWidget {
     required this.recording,
     required this.onRecord,
     required this.onStopRecording,
+    required this.focusNode,
+    required this.stickersOpen,
+    required this.onStickers,
   });
 
   final TextEditingController controller;
@@ -1764,6 +1981,9 @@ class _Composer extends StatelessWidget {
   final _Recording? recording;
   final VoidCallback? onRecord;
   final void Function(bool send) onStopRecording;
+  final FocusNode focusNode;
+  final bool stickersOpen;
+  final VoidCallback onStickers;
 
   @override
   Widget build(BuildContext context) {
@@ -1824,14 +2044,33 @@ class _Composer extends StatelessWidget {
                       Expanded(
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 40),
-                          padding: const EdgeInsets.only(left: 14, right: 4),
+                          padding: const EdgeInsets.only(left: 4, right: 4),
                           decoration: BoxDecoration(border: Border.all(color: p.border), borderRadius: BorderRadius.circular(20)),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Semantics(
+                                  button: true,
+                                  label: stickersOpen ? 'Keyboard' : 'Stickers',
+                                  excludeSemantics: true,
+                                  child: InkResponse(
+                                    onTap: onStickers,
+                                    radius: 20,
+                                    child: SizedBox(
+                                      width: 32,
+                                      height: 32,
+                                      child: Icon(stickersOpen ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined, color: p.secondary, size: 22),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
                               Expanded(
                                 child: TextField(
                                   controller: controller,
+                                  focusNode: focusNode,
                                   onChanged: onChanged,
                                   minLines: 1,
                                   maxLines: 5,

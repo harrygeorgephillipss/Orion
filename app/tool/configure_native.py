@@ -2,7 +2,8 @@
 """Applies EPISTO's Android build settings to the Gradle files that
 `flutter create` generates in CI.
 
-The manifest, launcher icon, launch screen and notification icon are
+The manifest, MainActivity (a FlutterFragmentActivity, for the app lock's
+fingerprint prompt), launcher icon, launch screen and notification icon are
 committed under android/app/src/main, so they are reviewed like any other
 code. Only the generated Gradle file is patched here:
 
@@ -120,6 +121,15 @@ def main() -> None:
         if f'android.permission.{perm}"' not in m:
             fail(f"AndroidManifest.xml lost the {perm} permission")
     log("AndroidManifest.xml: committed version checked")
+
+    # The fingerprint prompt of the app lock needs a FragmentActivity.
+    activity = APP / "src/main/kotlin/app/episto/MainActivity.kt"
+    if not activity.exists() or "FlutterFragmentActivity()" not in activity.read_text():
+        fail("MainActivity.kt must be the committed FlutterFragmentActivity (app lock fingerprint prompt)")
+    for other in (APP / "src/main").rglob("MainActivity.*"):
+        if other != activity:
+            fail(f"a second MainActivity was generated: {other}")
+    log("MainActivity.kt: committed FlutterFragmentActivity checked")
     log("done")
 
 

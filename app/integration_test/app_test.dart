@@ -157,6 +157,27 @@ class FakeFilePicker extends FilePicker {
       FilePickerResult([PlatformFile(path: path, name: name, size: File(path).lengthSync())]);
 }
 
+/// Types a PIN on EPISTO's number pad.
+Future<void> enterPin(WidgetTester tester, String pin) async {
+  for (final d in pin.split('')) {
+    await until(tester, 'key $d', () => find.text(d).evaluate().isNotEmpty);
+    await tester.tap(find.text(d).last);
+    await settle(tester, const Duration(milliseconds: 250));
+  }
+  await settle(tester);
+}
+
+Future<void> openSettings(WidgetTester tester) async {
+  await tapText(tester, 'Profile');
+  await until(tester, 'profile', () => find.byTooltip('Settings').evaluate().isNotEmpty || find.text('Settings').evaluate().isNotEmpty);
+  if (find.byTooltip('Settings').evaluate().isNotEmpty) {
+    await tester.tap(find.byTooltip('Settings').first);
+  } else {
+    await tester.tap(find.text('Settings').first);
+  }
+  await settle(tester);
+}
+
 List<ChatMessage> meeraMessages = [];
 
 Future<void> loadMeera(WidgetTester tester) async {
@@ -290,6 +311,49 @@ void main() {
     expect(voice.waveform, isNotEmpty);
   });
 
+  testWidgets('stickers: EPISTO’s own, and one made from a photo', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await tapText(tester, 'Meera Pillai');
+    await tapLabel(tester, 'Stickers');
+    await until(tester, 'the tray', () => find.bySemanticsLabel('EPISTO stickers').evaluate().isNotEmpty);
+    await tapLabel(tester, 'EPISTO stickers');
+    await settle(tester);
+    await shot(tester, 'sticker-tray');
+    await tapLabel(tester, 'Send Haha sticker');
+    final pack = (await savedInMeera(tester, 'the Haha sticker', (m) => m.body.attachment?.sticker == 'haha')).body.attachment!;
+    expect(pack.isBuiltinSticker, isTrue);
+    // Meera answers a sticker with one of EPISTO's.
+    await savedInMeera(tester, 'a sticker back', (m) => m.senderId != 'me' && (m.body.attachment?.isBuiltinSticker ?? false));
+
+    await tapLabel(tester, 'Mine stickers');
+    picker.next = await tester.runAsync(() => makePhoto('sticker-source.png'));
+    await tapLabel(tester, 'Make a sticker');
+    await tapText(tester, 'Choose a photo');
+    await until(tester, 'the sticker editor', () => find.text('White outline').evaluate().isNotEmpty);
+    await settle(tester, const Duration(seconds: 1));
+    await tapText(tester, 'Heart');
+    await tester.enterText(find.byType(TextField).last, 'Low tide');
+    await settle(tester);
+    await shot(tester, 'sticker-editor');
+    await tapText(tester, 'Save');
+    await until(tester, 'the new sticker in the tray', () => find.bySemanticsLabel('Send your sticker 1').evaluate().isNotEmpty);
+    final mine = await tester.runAsync(() => state.repo.stickers());
+    expect(mine, hasLength(1));
+    final png = await tester.runAsync(() => state.repo.media!.fileOf(mine!.first.file).readAsBytes());
+    expect(png!.sublist(1, 4), [0x50, 0x4E, 0x47], reason: 'saved as a PNG');
+
+    await tapLabel(tester, 'Send your sticker 1');
+    final sent = (await savedInMeera(tester, 'my sticker', (m) => (m.body.attachment?.isSticker ?? false) && !m.body.attachment!.isBuiltinSticker))
+        .body
+        .attachment!;
+    expect(sent.file.startsWith('media/stickers/'), isTrue);
+    expect(sent.file, isNot(mine!.first.file), reason: 'the message keeps its own copy');
+    expect(await tester.runAsync(() => state.repo.media!.fileFor(sent).exists()), isTrue);
+    await settle(tester, const Duration(seconds: 1));
+    await shot(tester, 'sticker-sent');
+  });
+
   testWidgets('settings: permissions and storage', (tester) async {
     await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
     await settle(tester);
@@ -309,6 +373,36 @@ void main() {
     await tapText(tester, 'Storage');
     await until(tester, 'usage', () => find.text('used by EPISTO on this phone').evaluate().isNotEmpty);
     await shot(tester, 'storage');
+  });
+
+  testWidgets('app lock: EPISTO’s own PIN, not the phone’s', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    await openSettings(tester);
+    await tapText(tester, 'App lock');
+    await tapText(tester, 'Turn on app lock');
+    await until(tester, 'choosing a PIN', () => find.text('Choose a PIN for EPISTO').evaluate().isNotEmpty);
+    await enterPin(tester, '2580');
+    await tapText(tester, 'Next');
+    await until(tester, 'confirming the PIN', () => find.text('Enter it again').evaluate().isNotEmpty);
+    await enterPin(tester, '2580');
+    await until(tester, 'the lock on', () => state.lock.enabled && find.text('Change PIN').evaluate().isNotEmpty);
+    await shot(tester, 'app-lock-settings');
+
+    state.lock.lockNow();
+    await until(tester, 'the lock screen', () => find.text('Enter your EPISTO PIN').evaluate().isNotEmpty);
+    await shot(tester, 'lock-screen');
+    await enterPin(tester, '1111');
+    await until(tester, 'a wrong PIN', () => find.text('Wrong PIN. Try again.').evaluate().isNotEmpty);
+    expect(state.lock.locked, isTrue);
+    await enterPin(tester, '2580');
+    await until(tester, 'unlocked', () => !state.lock.locked && find.text('Change PIN').evaluate().isNotEmpty);
+
+    // Off again, which asks for the PIN, for the checks that follow.
+    await tester.tap(find.byType(Switch).first);
+    await until(tester, 'the PIN check', () => find.text('Enter your current PIN').evaluate().isNotEmpty);
+    await enterPin(tester, '2580');
+    await until(tester, 'the lock off', () => !state.lock.enabled);
   });
 
   testWidgets('everything is kept when EPISTO is closed and opened again', (tester) async {

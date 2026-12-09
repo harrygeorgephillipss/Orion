@@ -312,10 +312,11 @@ class Attachment {
     this.viewOnce = false,
     this.full = false,
     this.openedAt,
+    this.sticker,
   });
 
   final String id;
-  final String kind; // photo | video | voice | file
+  final String kind; // photo | video | voice | file | sticker
   final String file;
   final String name;
   final String mime;
@@ -328,7 +329,12 @@ class Attachment {
   final bool full; // sent in full quality (photos)
   final DateTime? openedAt; // view-once media that has been opened
 
+  /// One of EPISTO's own stickers (drawn by the app, no file), by name.
+  final String? sticker;
+
   bool get isVisual => kind == 'photo' || kind == 'video';
+  bool get isSticker => kind == 'sticker';
+  bool get isBuiltinSticker => isSticker && sticker != null;
   bool get opened => openedAt != null;
   double? get aspect => (width != null && height != null && width! > 0 && height! > 0) ? width! / height! : null;
 
@@ -351,6 +357,7 @@ class Attachment {
         if (viewOnce) 'once': true,
         if (full) 'full': true,
         if (openedAt != null) 'openedAt': openedAt!.millisecondsSinceEpoch,
+        if (sticker != null) 'stk': sticker,
       };
 
   factory Attachment.fromJson(Object? raw) {
@@ -370,6 +377,7 @@ class Attachment {
       viewOnce: jBool(j['once']),
       full: jBool(j['full']),
       openedAt: jTimeN(j['openedAt']),
+      sticker: jStrN(j['stk']),
     );
   }
 
@@ -387,7 +395,26 @@ class Attachment {
         viewOnce: viewOnce,
         full: full,
         openedAt: openedAt ?? this.openedAt,
+        sticker: sticker,
       );
+}
+
+/// A sticker in your collection: a 512 × 512 PNG with transparency, kept in
+/// EPISTO's storage on this phone.
+class Sticker {
+  const Sticker({required this.id, required this.file, required this.createdAt});
+  final String id;
+
+  /// Path under the app's documents folder (media/stickers/…).
+  final String file;
+  final DateTime createdAt;
+
+  Json toJson() => {'id': id, 'file': file, 'createdAt': createdAt.millisecondsSinceEpoch};
+
+  factory Sticker.fromJson(Object? raw) {
+    final j = jMap(raw);
+    return Sticker(id: jStr(j['id']), file: jStr(j['file']), createdAt: jTime(j['createdAt']));
+  }
 }
 
 /// The decrypted content of a message. In this build it travels in the
@@ -395,7 +422,7 @@ class Attachment {
 /// same structure encrypted.
 class MessageBody {
   const MessageBody({required this.kind, this.text = '', this.replyToId, this.replyPreview, this.storyId, this.noteId, this.attachment});
-  final String kind; // text | photo | video | voice | file | deleted | unreadable
+  final String kind; // text | photo | video | voice | file | sticker | deleted | unreadable
   final String text; // the message, or a photo or video caption
   final String? replyToId;
   final String? replyPreview;
@@ -417,6 +444,8 @@ class MessageBody {
         return text.isNotEmpty && !a.viewOnce ? 'Video: $text' : 'Video$once';
       case 'voice':
         return 'Voice message (${formatDuration(Duration(milliseconds: a.durationMs ?? 0))})';
+      case 'sticker':
+        return 'Sticker';
       default:
         return 'Document: ${a.name}';
     }

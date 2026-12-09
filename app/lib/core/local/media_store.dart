@@ -20,7 +20,10 @@ class MediaStore {
   /// The app's documents folder.
   final Directory root;
 
-  static const folders = {'photo': 'photos', 'video': 'videos', 'voice': 'voice', 'file': 'files', 'story': 'stories'};
+  static const folders = {'photo': 'photos', 'video': 'videos', 'voice': 'voice', 'file': 'files', 'story': 'stories', 'sticker': 'stickers'};
+
+  /// Side of a sticker image, in pixels.
+  static const stickerSide = 512;
 
   /// Longest side of a photo sent in standard quality.
   static const standardSide = 1600;
@@ -226,6 +229,31 @@ class MediaStore {
     final rel = await _newPath('story', newId(), ext);
     await fileOf(rel).writeAsBytes(bytes, flush: true);
     return rel;
+  }
+
+  /// Saves a sticker you made (a PNG); returns its relative path.
+  Future<String> saveSticker(Uint8List png) async {
+    final rel = await _newPath('sticker', newId(), 'png');
+    await fileOf(rel).writeAsBytes(png, flush: true);
+    return rel;
+  }
+
+  /// A sticker from your collection, as an attachment of its own: a copy,
+  /// so deleting the message or the sticker never takes the other with it.
+  Future<Attachment> stickerAttachment(String file) async {
+    final id = newId();
+    final rel = await _newPath('sticker', id, 'png');
+    final size = await _copy(fileOf(file), fileOf(rel), null);
+    return Attachment(
+      id: id,
+      kind: 'sticker',
+      file: rel,
+      name: 'sticker.png',
+      mime: 'image/png',
+      size: size,
+      width: stickerSide,
+      height: stickerSide,
+    );
   }
 
   Future<void> delete(String path) async {
