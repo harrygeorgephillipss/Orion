@@ -122,7 +122,9 @@ class _Frame extends StatelessWidget {
     final p = EpPalette.of(context);
     return Column(
       children: [
-        Container(color: p.raised, child: const SafeArea(bottom: false, child: LocalBanner())),
+        // A Material, so the banner's text gets the app's text style (above
+        // the screens there is no Scaffold to give it one).
+        Material(color: p.raised, child: const SafeArea(bottom: false, child: LocalBanner())),
         Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: child)),
       ],
     );
