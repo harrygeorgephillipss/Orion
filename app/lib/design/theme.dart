@@ -52,7 +52,7 @@ abstract final class EpTheme {
         labelMedium: t(EpType.caption),
         labelSmall: t(EpType.meta, p.secondary),
       ),
-      appBarTheme: AppBarThemeData(
+      appBarTheme: AppBarTheme(
         backgroundColor: p.ground,
         foregroundColor: p.ink,
         surfaceTintColor: const Color(0x00000000),
@@ -63,7 +63,7 @@ abstract final class EpTheme {
       ),
       dividerTheme: DividerThemeData(color: p.hairline, thickness: 1, space: 1),
       iconTheme: IconThemeData(color: p.ink, size: 24),
-      inputDecorationTheme: InputDecorationThemeData(
+      inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.surface,
         hintStyle: t(EpType.body, p.secondary),
