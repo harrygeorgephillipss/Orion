@@ -315,8 +315,10 @@ class _StickerEditorScreenState extends State<StickerEditorScreen> {
                         children: [
                           Text('Pinch and drag to frame it', textAlign: TextAlign.center, style: EpType.caption.copyWith(color: p.secondary)),
                           const SizedBox(height: EpSpace.m),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 0,
+                            runSpacing: 6,
                             children: [
                               for (final (shape, label, icon) in const [
                                 (StickerShape.circle, 'Circle', Icons.circle_outlined),

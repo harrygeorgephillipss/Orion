@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Drives the installed EPISTO release build on a connected emulator, the way
-a person would: finds on-screen elements by their visible text or label
-(through the accessibility tree that Flutter exposes), taps them, types, and
-takes screenshots.
+a person would: finds on-screen elements by their visible text or label,
+taps them, types, and takes screenshots.
+
+The e2e build (EPISTO_E2E) writes its accessibility labels and their screen
+positions to the log as "EPISTO-SEM" lines (lib/core/e2e_probe.dart); this
+reads the latest of them. (uiautomator's own dumps never saw Flutter's
+labels on the CI emulator.)
 
 Used by .github/workflows/android.yml. Every step prints what it did; a step
 that cannot find its target prints the visible labels and exits non-zero.
@@ -17,11 +21,11 @@ that cannot find its target prints the visible labels and exits non-zero.
     tool/drive.py labels                 print every visible label
 """
 import base64
+import json
 import re
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 
 PKG = "app.episto"
 
@@ -49,37 +53,35 @@ def on_screen(node) -> bool:
     return 0 < x < w and 0 < y < h
 
 
-_DUMP_ERROR = ""
-
-
 def dump():
-    """Returns [(label, class, (cx, cy), bounds)] for every node on screen."""
-    global _DUMP_ERROR
+    """Returns [(label, kind, (cx, cy), bounds)] from the app's latest report."""
     for _ in range(3):
-        out = adb("shell", "rm", "-f", "/sdcard/epx.xml") + adb("shell", "uiautomator", "dump", "/sdcard/epx.xml")
-        if "ERROR" in out or "rror" in out:
-            _DUMP_ERROR = out.strip()
-        raw = adb("shell", "cat", "/sdcard/epx.xml")
-        start = raw.find("<?xml")
-        if start < 0:
-            time.sleep(0.5)
-            continue
-        try:
-            root = ET.fromstring(raw[start:].strip())
-        except ET.ParseError:
-            time.sleep(0.5)
-            continue
-        nodes = []
-        for n in root.iter("node"):
-            label = " ".join(x for x in (n.get("text") or "", n.get("content-desc") or "") if x).strip()
-            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds") or "")
-            if not m:
+        out = adb("logcat", "-d", "-v", "raw", "-s", "flutter:I")
+        reports = {}
+        for line in out.splitlines():
+            line = line.strip()
+            if not line.startswith("EPISTO-SEM "):
                 continue
-            x1, y1, x2, y2 = map(int, m.groups())
-            if x2 <= x1 or y2 <= y1:
+            parts = line.split(" ", 4)
+            if len(parts) < 4:
                 continue
-            nodes.append((label, n.get("class") or "", ((x1 + x2) // 2, (y1 + y2) // 2), (x1, y1, x2, y2)))
-        return nodes
+            _, report, index, count = parts[:4]
+            chunk = parts[4] if len(parts) > 4 else ""
+            r = reports.setdefault(report, {"count": int(count), "parts": {}})
+            r["parts"][int(index)] = chunk
+        complete = [k for k, r in reports.items() if len(r["parts"]) == r["count"]]
+        if complete:
+            latest = max(complete, key=int)
+            r = reports[latest]
+            data = "".join(r["parts"][i] for i in range(r["count"]))
+            nodes = []
+            for label, x1, y1, x2, y2, field in json.loads(base64.b64decode(data)):
+                if x2 <= x1 or y2 <= y1:
+                    continue
+                kind = "EditText" if field else ""
+                nodes.append((label, kind, ((x1 + x2) // 2, (y1 + y2) // 2), (x1, y1, x2, y2)))
+            return nodes
+        time.sleep(0.7)
     return []
 
 
@@ -104,8 +106,8 @@ def find(label: str, seconds: float):
 def show_labels(nodes) -> None:
     seen = [n[0] for n in nodes if n[0]]
     print("Visible labels: " + (" | ".join(seen[:80]) if seen else "(none: is the app in front?)"))
-    if not seen and _DUMP_ERROR:
-        print(f"uiautomator said: {_DUMP_ERROR}")
+    if not seen:
+        print("(no EPISTO-SEM report in the log: is this the e2e build, and is it in front?)")
 
 
 def shot(name: str) -> None:

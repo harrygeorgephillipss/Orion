@@ -1057,7 +1057,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: Column(
+      // The sticker tray takes the keyboard's place, never more than half the screen.
+      body: LayoutBuilder(builder: (context, box) => Column(
         children: [
           Expanded(
             child: ListView.builder(
@@ -1106,16 +1107,21 @@ class _ConversationScreenState extends State<ConversationScreen> {
               stickersOpen: _stickers,
               onStickers: _toggleStickers,
             ),
-          if (_stickers && !c.isRequest && _rec == null)
+          if (_stickers && !c.isRequest && _rec == null && MediaQuery.viewInsetsOf(context).bottom == 0)
             ColoredBox(
               color: p.bar,
               child: Padding(
                 padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-                child: StickerPanel(repo: _repo, onSendMine: _sendSticker, onSendPack: _sendPackSticker),
+                child: StickerPanel(
+                  repo: _repo,
+                  onSendMine: _sendSticker,
+                  onSendPack: _sendPackSticker,
+                  height: math.min(290.0, math.max(120.0, box.maxHeight * 0.5)),
+                ),
               ),
             ),
         ],
-      ),
+      )),
       ),
     );
   }

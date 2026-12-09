@@ -86,7 +86,9 @@ class _AttachMenu extends StatelessWidget {
                 child: Transform.scale(scale: 0.86 + 0.14 * t, alignment: Alignment.bottomLeft, child: child),
               );
             },
-            child: Material(
+            // As wide as its widest row: the menu has no width of its own.
+            child: IntrinsicWidth(
+              child: Material(
               color: p.raised,
               borderRadius: BorderRadius.circular(18),
               clipBehavior: Clip.antiAlias,
@@ -127,6 +129,7 @@ class _AttachMenu extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ),

@@ -8,8 +8,11 @@
 #
 # delivered.apk is the build people install: it is installed, updated in
 # place and opened, and the intro is captured. e2e.apk is the same code built
-# with the accessibility tree always on (EPISTO_E2E), so this script can find
-# buttons by their labels; it is used for everything after the intro.
+# with EPISTO_E2E, which writes the screen's labels and their positions to
+# the log (lib/core/e2e_probe.dart), so tool/drive.py can find buttons and
+# fields by label; it is used for everything after the intro: setting up,
+# chatting, a sticker, Settings, turning on the app lock, and reopening
+# EPISTO, which must ask for the PIN and still have everything.
 #
 # Exits non-zero when the app crashes or any step fails (each failure is
 # printed as an "E2E-FAIL" line); the remaining steps still run.
@@ -94,6 +97,12 @@ adb shell settings put global transition_animation_scale 0
 adb shell settings put global window_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb install "$E2E" || { echo "E2E-FAIL: install the e2e build"; exit 1; }
+# Android's own permission dialogs are outside EPISTO, where the driver can't
+# read labels: grant what EPISTO asks for up front (the integration tests do
+# the same through tool/grant_loop.sh).
+for perm in POST_NOTIFICATIONS CAMERA RECORD_AUDIO; do
+  adb shell pm grant "$PKG" "android.permission.$perm" || true
+done
 adb logcat -c
 start_log e2e
 adb shell am start -n "$PKG/.MainActivity"
@@ -107,11 +116,7 @@ step drive field 1 "harry"
 drive hidekb
 step drive tap "Continue"
 sleep 1
-drive shot notifications-ask
-# Android 13+ asks for notifications; allow them.
-step drive tap "Allow" 8
-sleep 1
-step drive wait "Chats" 15
+step drive wait "Chats" 20
 alive "after setup"
 drive shot chats
 
