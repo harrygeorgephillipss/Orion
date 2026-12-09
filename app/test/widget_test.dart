@@ -152,9 +152,11 @@ void main() {
     // A single tap never erases anything.
     expect(state.status, AuthStatus.signedIn);
     await tester.tap(find.text('Tap again to erase everything'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
+    // Erasing closes the database the test opened outside the fake clock,
+    // so let real time and frames take turns until it is done.
+    for (var i = 0; i < 40 && state.status != AuthStatus.signedOut; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump(const Duration(milliseconds: 50));
     }
     expect(state.status, AuthStatus.signedOut);
     expect(state.lock.enabled, isFalse);
