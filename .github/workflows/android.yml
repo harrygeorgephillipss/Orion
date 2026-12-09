@@ -1,8 +1,8 @@
-name: Android APK
+name: EPISTO · Android APK
 
 on:
   push:
-    branches: [main, episto]
+    branches: [episto]
     paths: ['app/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['app/**']
@@ -13,86 +13,180 @@ on:
         required: false
         default: ''
 
+concurrency:
+  group: episto-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version this app is written and tested against. Later Flutter
+  # releases moved Material out of the SDK and changed Android builds.
+  FLUTTER_VERSION: "3.32.8"
+
 jobs:
-  apk:
+  shared:
+    name: Analyze + unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: app
-    env:
-      HAS_KEYSTORE: ${{ secrets.EPISTO_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Resolved package versions
+        run: |
+          python3 - <<'PY'
+          import re
+          lock = open('pubspec.lock').read()
+          for name, version in re.findall(r'\n  ([a-z0-9_]+):\n(?:    .*\n)*?    version: "([^"]+)"', lock):
+              print(name, version)
+          PY
+      - name: Analyze (errors fail the build)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Unit and widget tests
+        run: flutter test --reporter expanded
 
+  android:
+    name: Release APK + emulator checks
+    needs: shared
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Generate the Android project
+        run: flutter create --project-name episto --org app --platforms android .
+      - name: Apply EPISTO native settings
+        run: python3 tool/configure_native.py
+      - run: flutter pub get
 
-      - name: Flutter version
-        run: flutter --version
-
-      - name: Generate Android platform files
+      # The repository is public, so the release key is never stored here.
+      # Without these secrets CI signs with a throwaway key and the APK is
+      # re-signed with the EPISTO release key afterwards (tool/apk_sign.py).
+      - name: Release signing key (from repository secrets, if set)
+        env:
+          KS: ${{ secrets.EPISTO_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.EPISTO_KEYSTORE_PASSWORD }}
         run: |
-          if [ ! -f android/app/build.gradle.kts ] && [ ! -f android/app/build.gradle ]; then
-            flutter create --platforms=android --org app --project-name episto .
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/episto-release.p12"
+            printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=episto\nkeyPassword=%s\n' \
+              "$RUNNER_TEMP/episto-release.p12" "$KS_PASS" "$KS_PASS" > android/key.properties
+            echo "Signing with the EPISTO release key."
+          else
+            echo "::notice::No signing secrets: the APK uses a throwaway key and is re-signed with tool/apk_sign.py."
           fi
 
-      - name: Prepare signing key
-        if: env.HAS_KEYSTORE == 'true'
+      - name: Build release APK
         env:
-          KEYSTORE_B64: ${{ secrets.EPISTO_KEYSTORE_B64 }}
-        run: printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/episto.jks"
-
-      - name: Apply EPISTO Android settings
-        env:
-          EPISTO_KEYSTORE_PATH: ${{ env.HAS_KEYSTORE == 'true' && format('{0}/episto.jks', runner.temp) || '' }}
-        run: python3 tool/patch_android.py
-
-      - name: Get packages
-        run: flutter pub get
-
-      - name: Analyze
-        continue-on-error: true
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-
-      - name: Test
-        continue-on-error: true
-        run: flutter test
-
-      - name: Build APK
-        env:
-          EPISTO_KEYSTORE_PATH: ${{ runner.temp }}/episto.jks
-          EPISTO_KEYSTORE_PASSWORD: ${{ secrets.EPISTO_KEYSTORE_PASSWORD }}
-          EPISTO_KEY_ALIAS: ${{ secrets.EPISTO_KEY_ALIAS || 'episto' }}
-          EPISTO_KEY_PASSWORD: ${{ secrets.EPISTO_KEY_PASSWORD || secrets.EPISTO_KEYSTORE_PASSWORD }}
           SERVER_URL: ${{ github.event.inputs.server_url || vars.EPISTO_SERVER_URL }}
-        run: flutter build apk --release --dart-define=EPISTO_SERVER_URL="$SERVER_URL"
+        run: >
+          flutter build apk --release
+          --build-number=${{ github.run_number }}
+          --dart-define=EPISTO_SERVER_URL="$SERVER_URL"
 
-      - name: Passkey settings for this build
+      - name: Name the APK
         run: |
-          APK=build/app/outputs/flutter-apk/app-release.apk
-          # minSdk 28 APKs carry only v2/v3 signatures, which keytool can't read.
-          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
-          "$APKSIGNER" verify --print-certs "$APK" > cert.txt 2>&1 || keytool -printcert -jarfile "$APK" > cert.txt 2>&1 || true
-          python3 tool/apk_key_hash.py cert.txt | tee -a "$GITHUB_STEP_SUMMARY"
-          if [ "$HAS_KEYSTORE" != "true" ]; then
-            {
-              echo ""
-              echo "> **Temporary signing key.** This APK is signed with a debug key that changes on every build,"
-              echo "> so passkeys stop working after each update and Android makes you uninstall first."
-              echo "> Run the **Create signing key** workflow once to fix this (see docs/DEPLOYMENT.md)."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "EPISTO_VERSION=$V" >> "$GITHUB_ENV"
+          cp build/app/outputs/flutter-apk/app-release.apk "EPISTO-$V.apk"
+          ls -l "EPISTO-$V.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: episto-apk
-          path: app/build/app/outputs/flutter-apk/app-release.apk
+          name: episto-android-apk
+          path: app/EPISTO-${{ env.EPISTO_VERSION }}.apk
           retention-days: 14
+
+      # A pre-release, so the build can be fetched from a plain link. It never
+      # becomes the repository's "latest" release.
+      - name: Publish the APK as a pre-release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: episto-v${{ env.EPISTO_VERSION }}-build.${{ github.run_number }}
+          name: EPISTO ${{ env.EPISTO_VERSION }} (build ${{ github.run_number }})
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          body: |
+            EPISTO for Android, built from the `episto` branch (commit ${{ github.sha }}).
+            Emulator results and screenshots for this build are in the Actions run.
+            CI signs this file with a temporary key. Harry's copy is the same build
+            re-signed with the EPISTO release key (app/tool/apk_sign.py).
+          files: app/EPISTO-${{ env.EPISTO_VERSION }}.apk
+
+      # Checks tool/apk_sign.py with a throwaway key: Google's apksigner must
+      # accept its output, and the emulator below installs and runs that file.
+      - name: Re-sign with tool/apk_sign.py and check with apksigner
+        run: |
+          python3 -m pip install --quiet --break-system-packages cryptography
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 -storepass test-only \
+            -alias test -keyalg RSA -keysize 3072 -validity 365 -dname "CN=EPISTO signing test"
+          EPISTO_KEYSTORE_PASSWORD=test-only python3 tool/apk_sign.py sign "EPISTO-$EPISTO_VERSION.apk" resigned.apk "$RUNNER_TEMP/test.p12"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs resigned.apk | tee sig.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" sig.txt
+          grep -q "CN=EPISTO signing test" sig.txt
+          "$BT/zipalign" -c -P 16 4 resigned.apk && echo "zip alignment kept (4 bytes, 16 KB pages)"
+          "$BT/aapt2" dump badging resigned.apk | grep -E "^package|sdkVersion|targetSdkVersion|uses-permission|uses-feature" | tee badging.txt
+          # Permissions Play Protect treats as high-risk for sideloaded apps.
+          if grep -E "RECEIVE_SMS|READ_SMS|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|REQUEST_INSTALL_PACKAGES|QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|READ_CALL_LOG|READ_CONTACTS|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|ACCESS_FINE_LOCATION" badging.txt; then
+            echo "::error::A permission EPISTO does not need (or Play Protect treats as high-risk) is declared."; exit 1
+          fi
+
+      - name: Passkey settings for this build
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "EPISTO-$EPISTO_VERSION.apk" > cert.txt 2>&1 || true
+          python3 tool/apk_key_hash.py cert.txt | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # tool/e2e.sh drives the release APK like a person would and prints
+      # screenshots; the integration tests then run the debug build.
+      - name: Emulator (API 34) · release APK end to end, then integration tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: app
+          script: |
+            bash tool/e2e.sh resigned.apk; echo "$?" > e2e-status.txt
+            adb uninstall app.episto || true
+            flutter test integration_test --reporter expanded
+            test "$(cat e2e-status.txt)" = "0" || (echo "::error::The release APK end-to-end check failed (see EPISTO-SHOT screenshots and E2E-FAIL lines above)." && exit 1)
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: episto-emulator-check
+          path: |
+            app/sig.txt
+            app/badging.txt
+            app/*.png

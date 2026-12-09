@@ -1,7 +1,6 @@
 // EPISTO design tokens. Every colour, size, radius and duration used by the
 // interface comes from here; screens never hard-code visual values.
-import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 /// Monochrome palette with one reserved colour: green means "online now".
 @immutable

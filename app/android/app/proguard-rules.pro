@@ -6,3 +6,10 @@
 -keep class androidx.credentials.playservices.** {
   *;
 }
+
+# flutter_local_notifications keeps notification settings with Gson, which
+# needs generic signatures at runtime. (Rules from the plugin's README.)
+-keepattributes Signature
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keep class com.dexterous.flutterlocalnotifications.models.** { *; }

@@ -1,8 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Asked only when needed: the camera when you take a photo or video,
+         the microphone when you record a voice note, notifications after
+         sign-up. Photos, videos and files are chosen in the system pickers,
+         which need no storage permission. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- allowBackup is off: session tokens live in Keystore-backed storage
-         that cannot be restored onto another device anyway. -->
+    <!-- Phones without a camera or microphone can still install EPISTO. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- allowBackup is off: chats and media stay in this app's private
+         storage and are not copied to cloud or adb backups. -->
     <application
         android:label="EPISTO"
         android:name="${applicationName}"
@@ -41,6 +53,13 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <!-- The camera app, for photos and videos taken in a chat. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
     </queries>
 </manifest>

@@ -1,9 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../design/async_view.dart';

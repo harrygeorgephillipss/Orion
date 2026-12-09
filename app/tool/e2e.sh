@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# End-to-end check of the signed release APK on a running emulator, driven
+# the way a person would use it: install, watch the intro, set up on this
+# phone, chat, then close and reopen the app to check that everything was
+# kept. Screenshots are printed as "EPISTO-SHOT <name> <base64>" lines.
+#
+#   tool/e2e.sh path/to/app.apk
+#
+# Exits non-zero when the app crashes or any step fails (each failure is
+# printed as an "E2E-FAIL" line); the remaining steps still run.
+set -u
+APK="$1"
+PKG=app.episto
+fails=0
+step() {
+  if ! "$@"; then
+    echo "E2E-FAIL: $*"
+    fails=$((fails + 1))
+  fi
+}
+drive() { python3 tool/drive.py "$@"; }
+alive() {
+  if ! adb shell pidof "$PKG" > /dev/null; then
+    echo "E2E-FAIL: EPISTO stopped ($1)"
+    adb logcat -d -t 400 | grep -E "AndroidRuntime|flutter|EPISTO" | tail -120
+    fails=$((fails + 1))
+    return 1
+  fi
+}
+
+adb install "$APK" || { echo "E2E-FAIL: install"; exit 1; }
+# A newer build must install over an older one signed with the same key.
+adb install -r "$APK" || { echo "E2E-FAIL: update install"; exit 1; }
+adb shell settings put global transition_animation_scale 1
+adb shell settings put global window_animation_scale 1
+adb shell settings put global animator_duration_scale 1
+adb logcat -c
+
+# 1. First launch: the animated intro, captured every 0.4 s.
+adb shell am start -n "$PKG/.MainActivity"
+for i in $(seq -w 1 16); do
+  adb exec-out screencap -p > "intro-$i.png"
+  sleep 0.4
+done
+sleep 2
+alive "after launch" || exit 1
+drive shot intro-carousel
+
+# 2. Set up on this phone.
+step drive tap "Get started"
+drive shot setup
+step drive field 0 "Harry"
+step drive field 1 "harry"
+step drive tap "Continue"
+sleep 1
+drive shot notifications-ask
+# Android 13+ asks for notifications; allow them.
+step drive tap "Allow" 8
+sleep 1
+step drive wait "Chats" 15
+alive "after setup"
+drive shot chats
+
+# 3. A conversation: send a message, see the reply arrive.
+step drive tap "Meera Pillai"
+step drive wait "Sending the photos tonight"
+drive shot conversation
+step drive field 0 "Hello from the emulator"
+step drive tap "Send"
+sleep 6
+alive "after sending"
+drive shot conversation-reply
+step drive wait "Hello from the emulator" 5
+
+# 4. The attachment menu.
+step drive tap "Attach"
+sleep 1
+drive shot attach-menu
+drive back
+sleep 1
+step drive back
+
+# 5. Settings: permissions and storage.
+step drive tap "Profile"
+step drive tap "Settings"
+drive shot settings
+step drive tap "Permissions"
+drive shot permissions
+drive back
+step drive tap "Storage"
+drive shot storage
+drive back
+drive back
+
+# 6. Close EPISTO completely and open it again: everything must still be there.
+adb shell am force-stop "$PKG"
+sleep 1
+adb shell am start -n "$PKG/.MainActivity"
+sleep 4
+alive "after restart"
+step drive wait "Chats" 15
+step drive tap "Meera Pillai"
+step drive wait "Hello from the emulator" 10
+drive shot after-restart
+
+for f in intro-*.png; do
+  echo "EPISTO-SHOT ${f%.png} $(base64 -w0 "$f")"
+done
+echo "--- EPISTO log lines ---"
+adb logcat -d | grep -E "EPISTO|AndroidRuntime" | tail -80
+echo "E2E finished with $fails failed step(s)."
+exit "$fails"

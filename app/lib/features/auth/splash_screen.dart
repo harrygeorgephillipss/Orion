@@ -1,5 +1,4 @@
-import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/app_state.dart';
 import '../../design/tokens.dart';

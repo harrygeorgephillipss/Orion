@@ -1,28 +1,46 @@
 name: episto
 description: "EPISTO — a quieter way to connect. Phone-number-free messaging, Stories, Notes, Discover and Circles."
 publish_to: "none"
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
-  sdk: ">=3.12.0 <4.0.0"
-  flutter: ">=3.47.0"
+  sdk: ">=3.8.0 <4.0.0"
+  flutter: ">=3.32.0"
 
+# CI builds with Flutter 3.32.8 (.github/workflows/android.yml). Each range
+# below stops at the last release that supports that Flutter version, and
+# pub picks the newest release inside each range.
 dependencies:
   flutter:
     sdk: flutter
-  # Material moved out of the core SDK (deprecated in-SDK from Flutter 3.50).
-  material_ui: ^1.10.0
-  go_router: ^18.0.0
-  http: ^1.5.0
-  web_socket_channel: ^3.0.3
-  flutter_secure_storage: ^11.0.0
-  passkeys: ^2.24.0
-  image_picker: ^1.2.0
+  go_router: ^17.0.0
+  http: ^1.2.2
+  web_socket_channel: ^3.0.1
+  flutter_secure_storage: ">=9.2.2 <10.0.0"
+  passkeys: ">=2.21.1 <2.22.0"
+  # On-phone storage: a SQLite database plus media files in app storage.
+  sqflite: ^2.4.1
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  # Camera, microphone and notification permissions, asked when needed.
+  permission_handler: ">=12.0.1 <13.0.0"
+  # Attachments: photos and videos, documents, voice notes.
+  image_picker: ^1.1.2
+  file_picker: ">=10.0.0 <11.0.0"
+  record: ">=6.0.0 <7.0.0"
+  just_audio: ">=0.9.40 <0.11.0"
+  video_player: ^2.9.2
+  share_plus: ">=11.1.0 <12.0.0"
+  # Pure Dart JPEG encoder for "Standard" quality photos.
+  image: ">=4.2.0 <5.0.0"
+  flutter_local_notifications: ">=19.0.0 <20.0.0"
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ">=5.0.0 <8.0.0"
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
 
 flutter:
   uses-material-design: true

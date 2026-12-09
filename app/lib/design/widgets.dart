@@ -2,8 +2,7 @@
 // section headers, empty and error states, and honest status banners.
 import 'dart:math' as math;
 
-import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'tokens.dart';
 
