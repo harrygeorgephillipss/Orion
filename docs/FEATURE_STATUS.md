@@ -9,10 +9,33 @@ unless it works end to end in this build.
 - **Not built** — designed or planned only.
 
 "Server tested" means covered by `server/test` (78 tests, run in CI on Node 22
-and 24). The Flutter app has unit and widget tests, but **no part of the app
-has been run on a real phone yet**: the first APK build may surface problems.
+and 24). "Emulator tested" means the app was driven on an Android 14 (API 34)
+emulator in CI: on-device integration tests through the real screens, plus the
+signed release APK installed, updated, opened and used step by step
+(`app/tool/e2e.sh`), with screenshots in the run log. The app has not yet been
+confirmed on a physical phone.
 
-_Last reviewed: 8 December 2026._
+_Last reviewed: 9 December 2026._
+
+## On this phone (no server)
+
+Without a server, EPISTO runs entirely on the phone: your profile, chats,
+attachments, Notes, Stories and Circles are kept in a SQLite database and in
+files in the app's private storage, and stay when the app is closed. The other
+people are **samples** that reply to you; nothing is sent anywhere. A banner on
+every screen and a note in every chat say so.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Set up with a name and username (no phone number) | Operational — emulator tested | A permanent-format Episto ID is made on the phone. No passkey: passkeys belong to a server account. |
+| Chats, groups, requests, replies, receipts, typing | Operational — emulator tested | The sample people read and answer. |
+| Photos (standard or full quality), videos, view once | Operational — emulator tested (photos via the picker); camera capture needs a phone | Standard quality re-encodes to 1600 px JPEG on the phone, which also drops location data. View-once media is deleted from storage once opened. |
+| Documents | Operational — emulator tested | Any file type; open with another app or save a copy. |
+| Voice messages | Operational — emulator tested | Recorded as AAC, with a waveform, playback speed and seeking. |
+| Notifications | Operational while EPISTO is running | Shown by the phone itself; previews off by default ("New message"). There is no push service, so nothing arrives after the app is closed. |
+| Permissions (camera, microphone, notifications) | Operational — emulator tested | Asked when needed; Settings → Permissions shows each and links to the phone's settings. No storage, contacts or location permission is ever requested. |
+| Storage page, export, erase | Operational — emulator tested | Erase deletes the database and every file. |
+| Stories expiry | Operational | Expired Stories and their photos are deleted from storage, not just hidden. |
 
 ## Accounts and security
 
@@ -42,10 +65,10 @@ _Last reviewed: 8 December 2026._
 | Delete for everyone | Operational | Sender, or group admins. |
 | Pinned messages | Partial | Server only. |
 | Disappearing messages | Partial | Server enforces expiry (5 min to 90 days); there is no switch for it in the app yet. |
-| Photos, videos, files, voice notes in chats | Not built | Upload storage exists on the server; client-side encryption of attachments comes with the MLS client. The app says "coming". |
+| Photos, videos, files, voice notes in chats | Not built with a server | Work fully on this phone (see above). With a server they need client-side encryption before upload, which comes with the MLS client; the app says so. |
 | Presence (online / last seen) | Operational | Green dot online, grey offline. Can be hidden in privacy settings. |
 | Mute | Partial | Server only. |
-| Push notifications | Not built | Planned as data-only pushes that never carry message text. Until then, messages arrive while the app is open. |
+| Push notifications | Not built | Planned as data-only pushes that never carry message text. Local notifications (previews off by default) appear while the app is running. |
 
 ## Stories and Notes
 
@@ -85,7 +108,7 @@ _Last reviewed: 8 December 2026._
 
 | Feature | Status | Notes |
 |---|---|---|
-| Demo mode | Operational | Sample people and chats on the phone only, with a permanent "Demo mode" banner. |
+| Animated intro | Operational — emulator tested | Plays on first open; Settings → Play the intro again. Honors the system's "remove animations" setting. |
 | Dark and light themes | Operational | Monochrome design; presence is the only colour. |
 | Vault, Drafts, Memories | Not built | |
 | iOS | Not built | The Flutter code is cross-platform, but nothing has been configured or tested for iOS. |

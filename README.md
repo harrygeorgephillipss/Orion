@@ -19,12 +19,16 @@ before showing it to anyone.
 | Stories (text and photo), audiences, expiry, viewers, polls, replies | Working. Expiry and audiences are enforced by the server; the app offers three of the five audiences so far. |
 | Notes, Discover, Circles, profiles, privacy settings, export, delete account | Working |
 | Calls | Server signalling and LiveKit tokens built and tested. The app has no calling client yet — it never pretends to ring anyone. |
-| Attachments, voice notes, push notifications, Vault/Drafts/Memories | Not built yet |
+| Photos, videos, view once, documents, voice messages | Working on this phone (no server). With a server they wait for encrypted upload |
+| Notifications | While the app is running, previews off by default. Push is not built yet |
+| Vault/Drafts/Memories | Not built yet |
 
 The full, honest list is in **[docs/FEATURE_STATUS.md](docs/FEATURE_STATUS.md)**.
 
-The app also has a **demo mode** with sample people and chats that never
-leave the phone, so you can try the interface before a server exists.
+Without a server, the app runs **on the phone only**: everything you do is
+saved on the phone (a SQLite database and files in the app's private storage),
+and the other people are samples that reply. Nothing is sent anywhere, and the
+app says so on every screen.
 
 ## Repository layout
 
@@ -33,9 +37,9 @@ server/      Node.js 22 backend — no runtime dependencies (node:sqlite, node:c
   src/       HTTP API, WebSocket hub, WebAuthn verifier, MLS delivery service
   test/      78 end-to-end tests with a software passkey authenticator
 app/         Flutter app (Android first)
-  lib/       design system, repositories (API + demo), screens
+  lib/       design system, repositories (server + on-phone), screens
   android/   only the customised Android files; the rest is generated in CI
-  tool/      CI helpers (Gradle patching, passkey fingerprint)
+  tool/      CI helpers (Gradle settings, APK re-signing, emulator driver)
 brand/       logo and icon sources
 docs/        architecture, security, deployment, status, API, decisions
 .github/     CI: server tests, APK build, one-time signing key

@@ -176,11 +176,16 @@ jobs:
       # tool/e2e.sh drives the release APK like a person would and prints
       # screenshots; the integration tests then run the debug build.
       - name: Emulator (API 34) · release APK end to end, then integration tests
+        timeout-minutes: 45
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
+          ram-size: 3072M
+          # Audio on (the default options turn it off), so voice messages
+          # can be recorded and played; an emulated back camera.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated
           disable-animations: true
           working-directory: app
           script: |

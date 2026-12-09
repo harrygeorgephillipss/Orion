@@ -111,6 +111,10 @@ def main() -> int:
     if len(sys.argv) < 2:
         print(__doc__)
         return 2
+    state = subprocess.run(["adb", "get-state"], capture_output=True, timeout=20).stdout.decode().strip()
+    if state != "device":
+        print(f"The emulator is not connected ({state or 'no device'})")
+        return 3
     cmd, rest = sys.argv[1], sys.argv[2:]
     if cmd == "shot":
         shot(rest[0])

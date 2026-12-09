@@ -116,8 +116,10 @@ Google caches this file, so a change can take a little while to reach phones.
 3. Open EPISTO → **Create account with a passkey** → pick a username →
    confirm with your screen lock. Save the 10 recovery codes somewhere safe.
 
-To look around without a server, tap **Explore with sample data** on the
-welcome screen: demo chats on the phone only, nothing sent anywhere.
+Without a server, tap **Get started**: EPISTO runs on the phone only, with
+sample people, and keeps everything you do in its private storage. Nothing is
+sent anywhere. Settings → Connect an EPISTO server switches to a real account
+later.
 
 ## Troubleshooting
 

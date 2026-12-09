@@ -74,8 +74,22 @@ Future<void> granted(Permission p) async {
 
 Future<void> tapText(WidgetTester tester, String text) async {
   await until(tester, text, () => find.text(text).evaluate().isNotEmpty);
+  await tester.ensureVisible(find.text(text).first);
+  await settle(tester, const Duration(milliseconds: 300));
   await tester.tap(find.text(text).first);
   await settle(tester);
+}
+
+/// Waits until the chat with Meera holds a message that matches [test].
+Future<ChatMessage> savedInMeera(WidgetTester tester, String what, bool Function(ChatMessage m) test) async {
+  final end = DateTime.now().add(const Duration(seconds: 30));
+  while (true) {
+    await loadMeera(tester);
+    final hit = meeraMessages.where(test).toList();
+    if (hit.isNotEmpty) return hit.last;
+    if (DateTime.now().isAfter(end)) throw TestFailure('Not saved: $what');
+    await settle(tester, const Duration(milliseconds: 400));
+  }
 }
 
 Future<void> tapLabel(WidgetTester tester, String label) async {
@@ -206,10 +220,9 @@ void main() {
     await shot(tester, 'send-photo');
     await tapLabel(tester, 'Send');
     await until(tester, 'the photo bubble', () => find.text('Low tide').evaluate().isNotEmpty);
-    await settle(tester, const Duration(seconds: 3));
+    final photo = (await savedInMeera(tester, 'the photo', (m) => m.body.attachment?.kind == 'photo')).body.attachment!;
+    await settle(tester, const Duration(seconds: 1));
     await shot(tester, 'photo-sent');
-    await loadMeera(tester);
-    final photo = meeraMessages.lastWhere((m) => m.body.attachment?.kind == 'photo').body.attachment!;
     expect(photo.mime, 'image/jpeg');
     expect(math.max(photo.width!, photo.height!), MediaStore.standardSide);
     expect(photo.file.startsWith('media/photos/'), isTrue);
@@ -227,10 +240,9 @@ void main() {
     await tapLabel(tester, 'View once');
     await tapLabel(tester, 'Send');
     await until(tester, 'the view-once bubble', () => find.text('View once · not opened yet').evaluate().isNotEmpty);
-    await until(tester, 'opened', () => find.text('Opened').evaluate().isNotEmpty, timeout: const Duration(seconds: 10));
+    await until(tester, 'opened', () => find.text('Opened').evaluate().isNotEmpty, timeout: const Duration(seconds: 30));
     await shot(tester, 'view-once-opened');
-    await loadMeera(tester);
-    final once = meeraMessages.lastWhere((m) => m.body.attachment?.viewOnce ?? false).body.attachment!;
+    final once = (await savedInMeera(tester, 'the view-once photo', (m) => m.body.attachment?.viewOnce ?? false)).body.attachment!;
     expect(once.opened, isTrue);
     expect(await tester.runAsync(() => state.repo.media!.fileFor(once).exists()), isFalse);
   });
@@ -249,7 +261,8 @@ void main() {
     await tapLabel(tester, 'Attach');
     await tapText(tester, 'Document');
     await until(tester, 'the document bubble', () => find.text('Reading list.pdf').evaluate().isNotEmpty);
-    await settle(tester, const Duration(seconds: 2));
+    await savedInMeera(tester, 'the document', (m) => m.body.attachment?.kind == 'file');
+    await settle(tester, const Duration(seconds: 1));
     await tester.tap(find.text('Reading list.pdf').first);
     await until(tester, 'document actions', () => find.text('Open with…').evaluate().isNotEmpty);
     await shot(tester, 'document-actions');
@@ -267,13 +280,12 @@ void main() {
     await settle(tester, const Duration(milliseconds: 2500));
     await shot(tester, 'recording');
     await tapLabel(tester, 'Send voice message');
-    await until(tester, 'the voice bubble', () => find.bySemanticsLabel('Play voice message').evaluate().isNotEmpty);
+    await until(tester, 'the voice bubble', () => find.bySemanticsLabel('Play voice message').evaluate().isNotEmpty, timeout: const Duration(seconds: 30));
     await settle(tester, const Duration(seconds: 1));
     await tapLabel(tester, 'Play voice message');
     await until(tester, 'playing', () => find.bySemanticsLabel('Pause voice message').evaluate().isNotEmpty, timeout: const Duration(seconds: 10));
     await shot(tester, 'voice-playing');
-    await loadMeera(tester);
-    final voice = meeraMessages.lastWhere((m) => m.body.attachment?.kind == 'voice').body.attachment!;
+    final voice = (await savedInMeera(tester, 'the voice message', (m) => m.body.attachment?.kind == 'voice')).body.attachment!;
     expect(voice.durationMs, greaterThan(1500));
     expect(voice.waveform, isNotEmpty);
   });

@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -366,12 +365,18 @@ class _Letter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blur = 5 * (1 - t);
-    Widget letter = Text(char, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color, height: 1.2));
-    if (blur > 0.05) letter = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: letter);
+    // Each letter rises into place and comes into focus (a gentle scale
+    // rather than a blur filter, which some graphics drivers handle badly).
+    final letter = Text(char, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color, height: 1.2));
     return Padding(
       padding: EdgeInsets.only(right: gap),
-      child: Opacity(opacity: t.clamp(0.0, 1.0), child: Transform.translate(offset: Offset(0, 9 * (1 - t)), child: letter)),
+      child: Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 9 * (1 - t)),
+          child: Transform.scale(scale: 1 + 0.35 * (1 - t), child: letter),
+        ),
+      ),
     );
   }
 }

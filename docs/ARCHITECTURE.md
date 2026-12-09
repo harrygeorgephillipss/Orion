@@ -8,7 +8,7 @@
 │     │         │               │   WSS events   │   ├─ features/* (147 endpoints)    │
 │  Repository ◀─┴─ RealtimeLink │ ◀───────────── │   ├─ WebSocket hub (/v1/ws)        │
 │   ├ ApiRepository (server)    │                │   ├─ retention job (every minute)  │
-│   └ DemoRepository (on phone) │                │   └─ SQLite (node:sqlite) + media  │
+│   └ LocalRepository (phone)   │                │   └─ SQLite (node:sqlite) + media  │
 │  PasskeyService ─┐            │                └───────────────┬───────────────────┘
 └──────────────────┼────────────┘                                │ tokens only
                    ▼                                             ▼
@@ -51,12 +51,16 @@ The app maps codes to plain-language messages.
 | `core/models.dart` | Typed models parsed defensively from JSON |
 | `core/repository.dart` | The interface every screen talks to |
 | `core/api_repository.dart` | Real server: REST + realtime events |
-| `core/demo_repository.dart` | Sample data on the phone; nothing is sent anywhere |
-| `core/app_state.dart` | Sign-in state, server address, theme; drives routing |
+| `core/local/local_repository.dart` | EPISTO on this phone only: the same interface over a local database, with sample people who reply; nothing is sent anywhere |
+| `core/local/local_store.dart` | The on-phone SQLite database (`episto.db`): every write is a transaction |
+| `core/local/media_store.dart` | Attachment and Story files in app storage; standard-quality photo encoding |
+| `core/permissions.dart` | Camera, microphone and notification permissions, asked when needed |
+| `core/notifier.dart` | Local message notifications, previews off by default |
+| `core/app_state.dart` | Sign-in state, server address, theme, notifications; drives routing |
 | `core/realtime.dart` | WebSocket with authentication in the first frame, ping, and back-off reconnects |
 | `core/passkey_service.dart` | Android Credential Manager through the `passkeys` package |
 | `app/router.dart` | `go_router`: five tabs in a `StatefulShellRoute`, full-screen routes on top |
-| `features/` | Screens: auth, chats, stories, notes, discover, circles, profile, settings, calls, create |
+| `features/` | Screens: intro, auth, chats (with attachments and voice), stories, notes, discover, circles, profile, settings (permissions, storage), calls, create |
 
 Navigation follows the brief: **Chats, Stories, Discover, Circles, Profile**
 with a central **Create** button; Calls open from the Chats toolbar; Notes sit

@@ -25,10 +25,18 @@ step() {
   fi
 }
 drive() { python3 tool/drive.py "$@"; }
+# A screenshot, printed straight away so it is in the log even if a later step fails.
+cap() {
+  adb exec-out screencap -p > "$1.png" && echo "EPISTO-SHOT $1 $(base64 -w0 "$1.png")"
+}
 alive() {
+  if ! adb get-state > /dev/null 2>&1; then
+    echo "E2E-FAIL: the emulator disconnected ($1)"
+    exit 3
+  fi
   if ! adb shell pidof "$PKG" > /dev/null; then
     echo "E2E-FAIL: EPISTO stopped ($1)"
-    adb logcat -d -t 400 | grep -E "AndroidRuntime|flutter|EPISTO" | tail -120
+    adb logcat -d -t 400 | grep -E "AndroidRuntime|flutter|EPISTO|DEBUG" | tail -120
     fails=$((fails + 1))
     return 1
   fi
@@ -48,11 +56,14 @@ for i in $(seq -w 1 16); do
   adb exec-out screencap -p > "intro-$i.png"
   sleep 0.4
 done
+for f in intro-*.png; do
+  echo "EPISTO-SHOT ${f%.png} $(base64 -w0 "$f")"
+done
 sleep 2
 alive "after launch" || exit 1
-adb exec-out screencap -p > intro-carousel.png
+cap intro-carousel
 sleep 5.6
-adb exec-out screencap -p > intro-page-2.png
+cap intro-page-2
 alive "during the intro" || exit 1
 adb uninstall "$PKG" > /dev/null
 
@@ -123,9 +134,6 @@ step drive tap "Meera Pillai"
 step drive wait "Hello from the emulator" 10
 drive shot after-restart
 
-for f in intro-*.png; do
-  echo "EPISTO-SHOT ${f%.png} $(base64 -w0 "$f")"
-done
 echo "--- EPISTO log lines ---"
 adb logcat -d | grep -E "EPISTO|AndroidRuntime" | tail -80
 echo "E2E finished with $fails failed step(s)."
