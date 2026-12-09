@@ -1026,23 +1026,30 @@ class _PeopleArt extends StatelessWidget {
   }
 }
 
+/// The Story ring, its colour turning once around the circle. Drawn as short
+/// solid arcs rather than with a sweep-gradient shader: at this size it looks
+/// the same, and it keeps to the simplest drawing every graphics driver has.
 class _RingPainter extends CustomPainter {
   _RingPainter({required this.colors});
   final List<Color> colors;
 
+  static const _steps = 72;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawArc(
-      rect.deflate(1.5),
-      0,
-      math.pi * 2,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..shader = SweepGradient(colors: colors).createShader(rect),
-    );
+    final rect = (Offset.zero & size).deflate(1.5);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+    const step = 2 * math.pi / _steps;
+    final spans = colors.length - 1;
+    for (var i = 0; i < _steps; i++) {
+      final at = (i + 0.5) / _steps * spans;
+      final k = math.min(at.floor(), spans - 1);
+      paint.color = Color.lerp(colors[k], colors[k + 1], at - k)!;
+      // A hair of overlap, so no seam shows between neighbouring arcs.
+      canvas.drawArc(rect, i * step, step + 0.012, false, paint);
+    }
   }
 
   @override

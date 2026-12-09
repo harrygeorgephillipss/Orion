@@ -167,6 +167,15 @@ jobs:
           "$BT/apksigner" verify --print-certs "EPISTO-$EPISTO_VERSION.apk" > cert.txt 2>&1 || true
           python3 tool/apk_key_hash.py cert.txt | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The Gradle and Kotlin daemons left by the two builds above hold
+      # several GB; stop them so the emulator has the runner's memory.
+      - name: Free memory for the emulator
+        run: |
+          (cd android && ./gradlew --stop) || true
+          pkill -f KotlinCompileDaemon || true
+          pkill -f GradleDaemon || true
+          free -m
+
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -184,8 +193,11 @@ jobs:
           target: google_apis
           ram-size: 3072M
           # Audio on (the default options turn it off), so voice messages
-          # can be recorded and played; an emulated back camera.
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back emulated
+          # can be recorded and played; an emulated back camera. Vulkan off:
+          # the emulator's software Vulkan (SwiftShader) is unmaintained and
+          # took the whole emulator down mid-animation in earlier runs, so
+          # apps draw with OpenGL ES here. Phones use their own GPU drivers.
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -no-boot-anim -camera-back emulated
           disable-animations: true
           working-directory: app
           script: |

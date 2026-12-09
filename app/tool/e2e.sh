@@ -29,10 +29,27 @@ drive() { python3 tool/drive.py "$@"; }
 cap() {
   adb exec-out screencap -p > "$1.png" && echo "EPISTO-SHOT $1 $(base64 -w0 "$1.png")"
 }
+LOGCAT_PID=""
+# The device log streams into a file on this machine, so the lines from just
+# before a failure survive even if the emulator itself goes away.
+start_log() {
+  [ -n "$LOGCAT_PID" ] && kill "$LOGCAT_PID" 2> /dev/null
+  adb logcat -v time > "device-log-$1.txt" 2>&1 &
+  LOGCAT_PID=$!
+  LOGFILE="device-log-$1.txt"
+}
+lost() {
+  echo "E2E-FAIL: the emulator disconnected ($1)"
+  echo "--- last device log lines before it went away ---"
+  grep -E "flutter|EPISTO|AndroidRuntime|DEBUG|libc|vulkan|gfxstream|lowmemorykiller|ActivityManager: (Killing|Process)" "$LOGFILE" | tail -60
+  echo "--- this machine's memory ---"
+  free -m
+  sudo dmesg 2> /dev/null | grep -iE "out of memory|killed process|oom" | tail -5
+  exit 3
+}
 alive() {
   if ! adb get-state > /dev/null 2>&1; then
-    echo "E2E-FAIL: the emulator disconnected ($1)"
-    exit 3
+    lost "$1"
   fi
   if ! adb shell pidof "$PKG" > /dev/null; then
     echo "E2E-FAIL: EPISTO stopped ($1)"
@@ -49,6 +66,7 @@ adb shell settings put global transition_animation_scale 1
 adb shell settings put global window_animation_scale 1
 adb shell settings put global animator_duration_scale 1
 adb logcat -c
+start_log release
 
 # 1. First launch of the delivered build: the animated intro, every 0.4 s.
 adb shell am start -n "$PKG/.MainActivity"
@@ -59,17 +77,20 @@ done
 for f in intro-*.png; do
   echo "EPISTO-SHOT ${f%.png} $(base64 -w0 "$f")"
 done
-sleep 2
 alive "after launch" || exit 1
-cap intro-carousel
-sleep 5.6
-cap intro-page-2
-alive "during the intro" || exit 1
+# The pages move on by themselves every 5.6 s: page 2, page 3, then page 1.
+for n in 1 2 3 4 5 6 7; do
+  sleep 2
+  cap "intro-later-$n"
+  alive "during the intro" || exit 1
+done
+grep -m1 -iE "rendering backend|Impeller|Skia" "$LOGFILE" || true
 adb uninstall "$PKG" > /dev/null
 
 # The same code with labels exposed, for the steps that need taps.
 adb install "$E2E" || { echo "E2E-FAIL: install the e2e build"; exit 1; }
 adb logcat -c
+start_log e2e
 adb shell am start -n "$PKG/.MainActivity"
 sleep 3
 
@@ -136,5 +157,6 @@ drive shot after-restart
 
 echo "--- EPISTO log lines ---"
 adb logcat -d | grep -E "EPISTO|AndroidRuntime" | tail -80
+kill "$LOGCAT_PID" 2> /dev/null
 echo "E2E finished with $fails failed step(s)."
 exit "$fails"
