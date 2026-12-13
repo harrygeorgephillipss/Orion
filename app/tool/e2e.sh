@@ -121,7 +121,7 @@ alive "after setup"
 drive shot chats
 
 # 3. A conversation: send a message, see the reply arrive.
-step drive tap "Meera Pillai"
+step drive tapuntil "Meera Pillai" "Attach"
 step drive wait "Sending the photos tonight"
 drive shot conversation
 step drive field 0 "Hello from the emulator"
@@ -152,26 +152,25 @@ drive shot attach-menu
 drive back
 sleep 1
 drive hidekb
-step drive tap "Back"
-step drive wait "Chats" 10
+step drive tapuntil "Back" "Chats"
 
 # 5. Settings: permissions and storage.
-step drive tap "Profile"
-step drive tap "Settings"
+step drive tapuntil "Profile" "Edit profile"
+step drive tapuntil "Settings" "Profile visible to"
 drive shot settings
 step drive scrollto "Permissions"
-step drive tap "Permissions"
+step drive tapuntil "Permissions" "asks only at the moment"
 drive shot permissions
 drive back
 step drive scrollto "Storage"
-step drive tap "Storage"
+step drive tapuntil "Storage" "used by EPISTO on this phone"
 drive shot storage
 drive back
 
 # 5b. App lock: EPISTO's own PIN (2580), separate from the phone's.
 step drive scrollto "App lock"
-step drive tap "App lock"
-step drive tap "Turn on app lock"
+step drive tapuntil "App lock" "Turn on app lock"
+step drive tapuntil "Turn on app lock" "Choose a PIN for EPISTO"
 for d in 2 5 8 0; do step drive tap "$d" 8; done
 step drive tap "Next"
 for d in 2 5 8 0; do step drive tap "$d" 8; done
@@ -191,7 +190,7 @@ step drive wait "Enter your EPISTO PIN" 15
 drive shot lock-screen
 for d in 2 5 8 0; do step drive tap "$d" 8; done
 step drive wait "Chats" 20
-step drive tap "Meera Pillai"
+step drive tapuntil "Meera Pillai" "Attach"
 step drive wait "Hello from the emulator" 10
 drive shot after-restart
 

@@ -123,6 +123,29 @@ def find(label: str, seconds: float):
     return None, nodes
 
 
+def settled(label: str, hit):
+    """Waits until the element stops moving (a screen sliding in, a list
+    settling), so a tap lands where the element is rather than where it was."""
+    for _ in range(4):
+        time.sleep(0.7)
+        again, _ = find(label, 2)
+        if again is None:
+            return hit
+        if again[3] == hit[3]:
+            return again
+        hit = again
+    return hit
+
+
+def same_screen(a, b) -> bool:
+    """True when two reports show (nearly) the same labels: nothing happened."""
+    la = {n[0] for n in a if n[0]}
+    lb = {n[0] for n in b if n[0]}
+    if not la or not lb:
+        return False
+    return len(la & lb) / len(la | lb) >= 0.8
+
+
 def show_labels(nodes) -> None:
     seen = [n[0] for n in nodes if n[0]]
     print("Visible labels: " + (" | ".join(seen[:80]) if seen else "(none: is the app in front?)"))
@@ -159,6 +182,7 @@ def main() -> int:
             show_labels(nodes)
             return 1
         if cmd == "tap":
+            hit = settled(label, hit)
             x, y = hit[2]
             adb("shell", "input", "tap", str(x), str(y))
             print(f"Tapped {hit[0]!r} at {x},{y}")
@@ -166,6 +190,34 @@ def main() -> int:
         else:
             print(f"On screen: {hit[0]!r}")
         return 0
+    if cmd == "tapuntil":
+        # Taps LABEL, then waits for EXPECT. Only when the screen is still
+        # the same as before the tap (the emulator dropped it) does it tap again.
+        label, expect = rest[0], rest[1]
+        seconds = float(rest[2]) if len(rest) > 2 else 15
+        nodes = []
+        for attempt in range(3):
+            hit, nodes = find(label, seconds)
+            if hit is None:
+                print(f"Not found: {label!r}")
+                show_labels(nodes)
+                return 1
+            hit = settled(label, hit)
+            before = dump()
+            x, y = hit[2]
+            adb("shell", "input", "tap", str(x), str(y))
+            print(f"Tapped {hit[0]!r} at {x},{y}")
+            got, nodes = find(expect, 10)
+            if got is not None:
+                print(f"On screen: {got[0]!r}")
+                time.sleep(0.8)
+                return 0
+            if not same_screen(before, dump()):
+                break
+            print(f"The screen did not change: tapping {label!r} again")
+        print(f"Not found after tapping {label!r}: {expect!r}")
+        show_labels(nodes)
+        return 1
     if cmd == "field":
         index, text = int(rest[0]), rest[1]
         deadline = time.time() + 15
