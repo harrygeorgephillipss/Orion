@@ -23,7 +23,9 @@ class HomeShell extends StatelessWidget {
     final p = EpPalette.of(context);
     return Scaffold(
       body: shell,
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      // At the end, where it covers no names or messages (lists end with room
+      // to scroll their last row above it).
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       floatingActionButton: FloatingActionButton(
         tooltip: 'Create: message, Story, Note or Circle',
         onPressed: () => showCreateSheet(context),

@@ -254,7 +254,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
               top: 0,
               child: DecoratedBox(
                 decoration: const BoxDecoration(
-                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x99000000), Color(0x00000000)]),
+                  gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xB3000000), Color(0x00000000)]),
                 ),
                 child: SafeArea(
                   bottom: false,
@@ -315,15 +315,19 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
                 ),
               ),
             ),
-            // Bottom: reply or viewers.
+            // Bottom: reply or viewers, over a dark fade so they read on light Stories.
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: SafeArea(
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Color(0xB3000000), Color(0x00000000)]),
+                ),
+                child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(EpSpace.m, EpSpace.s, EpSpace.m, EpSpace.m),
+                  padding: const EdgeInsets.fromLTRB(EpSpace.m, EpSpace.xxl, EpSpace.m, EpSpace.m),
                   child: mine
                       ? Center(
                           child: TextButton.icon(
@@ -366,6 +370,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
                           IconButton(tooltip: 'Send reply', onPressed: _sendReply, icon: const Icon(Icons.send_rounded, color: white)),
                         ]),
                 ),
+              ),
               ),
             ),
           ],

@@ -51,7 +51,8 @@ class RequestsScreen extends StatelessWidget {
                       ),
                       IconButton.filled(
                         tooltip: 'Accept',
-                        icon: const Icon(Icons.check_rounded),
+                        style: IconButton.styleFrom(backgroundColor: p.ink, foregroundColor: p.ground),
+                        icon: Icon(Icons.check_rounded, color: p.ground),
                         onPressed: () async {
                           try {
                             await repo.acceptConnection(r.account.id);

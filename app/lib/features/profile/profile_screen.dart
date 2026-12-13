@@ -163,11 +163,12 @@ class _ProfileBody extends StatelessWidget {
                 Row(children: [
                   Expanded(
                     child: OutlinedButton(
+                      style: _tight,
                       onPressed: () async {
                         await context.push('/edit-profile');
                         onEdited();
                       },
-                      child: const Text('Edit profile'),
+                      child: const _OneLine('Edit profile'),
                     ),
                   ),
                   const SizedBox(width: EpSpace.s),
@@ -178,7 +179,8 @@ class _ProfileBody extends StatelessWidget {
                         await Clipboard.setData(ClipboardData(text: 'Find me on EPISTO: ${inv.url} (Episto ID ${inv.epistoId})'));
                         if (context.mounted) showToast(context, 'Invitation link copied');
                       }),
-                      child: const Text('Share profile'),
+                      style: _tight,
+                      child: const _OneLine('Share profile'),
                     ),
                   ),
                 ])
@@ -186,20 +188,22 @@ class _ProfileBody extends StatelessWidget {
                 Row(children: [
                   Expanded(
                     child: FilledButton(
+                      style: _tight,
                       onPressed: () => act(() async {
                         final c = await repo.openDirect(a.id);
                         if (context.mounted) context.push('/chat/${c.id}');
                       }),
-                      child: const Text('Message'),
+                      child: const _OneLine('Message'),
                     ),
                   ),
                   const SizedBox(width: EpSpace.s),
                   Expanded(
                     child: OutlinedButton(
+                      style: _tight,
                       onPressed: relationship == 'connected' || relationship == 'request_sent'
                           ? null
                           : () => act(() async => onRelationship(await repo.connect(a.id))),
-                      child: Text(switch (relationship) {
+                      child: _OneLine(switch (relationship) {
                         'connected' => 'Connected',
                         'request_sent' => 'Requested',
                         'request_received' => 'Accept request',
@@ -355,4 +359,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       ),
     );
   }
+}
+
+/// Buttons side by side keep their words on one line: less padding, and the
+/// words shrink a little rather than break on narrow phones.
+final ButtonStyle _tight = ButtonStyle(padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 10)));
+
+class _OneLine extends StatelessWidget {
+  const _OneLine(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, softWrap: false));
 }

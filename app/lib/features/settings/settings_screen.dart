@@ -174,7 +174,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SwitchListTile(
             title: const Text('Show when I’m online'),
-            subtitle: Text('Only your connections ever see it', style: EpType.footnote.copyWith(color: p.secondary)),
+            subtitle: Text('Only your connections ever see\u00a0it', style: EpType.footnote.copyWith(color: p.secondary)),
             value: privacy.showOnline,
             onChanged: (v) => _updatePrivacy(privacy.copyWith(showOnline: v)),
           ),

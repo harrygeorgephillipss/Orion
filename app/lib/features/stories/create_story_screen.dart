@@ -117,8 +117,9 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
                         top: EpSpace.s,
                         child: IconButton.filled(
                           tooltip: 'Remove photo',
+                          style: IconButton.styleFrom(backgroundColor: const Color(0x99000000), foregroundColor: const Color(0xFFFFFFFF)),
                           onPressed: () => setState(() => _photo = null),
-                          icon: const Icon(Icons.close_rounded),
+                          icon: const Icon(Icons.close_rounded, color: Color(0xFFFFFFFF)),
                         ),
                       ),
                     ])

@@ -40,7 +40,7 @@ void _collect(SemanticsNode node, Matrix4 parent, List<List<Object>> out) {
   final transform = node.transform == null ? parent : (parent.clone()..multiply(node.transform!));
   if (node.isInvisible) return;
   final data = node.getSemanticsData();
-  final label = [data.label, data.value, data.hint].where((s) => s.isNotEmpty).join(' ').trim();
+  final label = [data.label, data.value, data.hint, data.tooltip].where((s) => s.isNotEmpty).join(' ').trim();
   final field = data.hasFlag(SemanticsFlag.isTextField);
   if (label.isNotEmpty || field) {
     final r = MatrixUtils.transformRect(transform, node.rect);

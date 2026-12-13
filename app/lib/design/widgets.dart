@@ -153,10 +153,14 @@ class EpChip extends StatelessWidget {
           child: Container(
             constraints: const BoxConstraints(minHeight: 34),
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: EpType.footnote.copyWith(fontWeight: FontWeight.w600, color: selected ? p.ground : p.ink),
+            // widthFactor 1: as wide as the words, even where there is room
+            // to fill (a Wrap would otherwise stretch every chip to full width).
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: EpType.footnote.copyWith(fontWeight: FontWeight.w600, color: selected ? p.ground : p.ink),
+              ),
             ),
           ),
         ),

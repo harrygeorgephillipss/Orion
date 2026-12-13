@@ -203,6 +203,7 @@ jobs:
           script: |
             bash tool/e2e.sh resigned.apk e2e.apk; echo "$?" > e2e-status.txt
             adb uninstall app.episto || true
+            free -m; ps -eo rss,comm --sort=-rss | head -6
             nohup bash tool/grant_loop.sh > /dev/null 2>&1 &
             flutter test integration_test --reporter expanded
             test "$(cat e2e-status.txt)" = "0" || (echo "::error::The release APK end-to-end check failed (see EPISTO-SHOT screenshots and E2E-FAIL lines above)." && exit 1)

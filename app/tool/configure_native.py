@@ -105,7 +105,31 @@ def patch_groovy(path: pathlib.Path) -> None:
     log("app/build.gradle: minSdk 28, core library desugaring (no release signing in the Groovy template)")
 
 
+GRADLE_PROPS = (
+    "# EPISTO (tool/configure_native.py): Gradle with bounded memory and no\n"
+    "# daemon left behind, so the Android emulator that runs after the builds in\n"
+    "# CI keeps enough of the machine (it died mid-test before, most likely for memory).\n"
+    "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError\n"
+    "org.gradle.daemon=false\n"
+    "kotlin.compiler.execution.strategy=in-process\n"
+)
+
+
+def patch_gradle_properties(path: pathlib.Path) -> None:
+    keep = []
+    if path.exists():
+        for line in path.read_text().splitlines():
+            if line.startswith(("org.gradle.jvmargs=", "org.gradle.daemon=", "kotlin.compiler.execution.strategy=")):
+                continue
+            if line.startswith("# EPISTO (tool/configure_native.py)") or line.startswith("# daemon left behind") or line.startswith("# CI keeps enough"):
+                continue
+            keep.append(line)
+    path.write_text("\n".join(keep).rstrip("\n") + "\n" + GRADLE_PROPS)
+    log("gradle.properties: 3 GB heap, no daemon, Kotlin compiled in-process")
+
+
 def main() -> None:
+    patch_gradle_properties(ROOT / "android" / "gradle.properties")
     kts = APP / "build.gradle.kts"
     groovy = APP / "build.gradle"
     if kts.exists():
