@@ -142,14 +142,18 @@ drive shot sticker-sent
 step drive tap "Keyboard"
 drive hidekb
 
-# 4. The attachment menu.
+# 4. The attachment menu, then back to Chats with the screen's own Back
+# button (closing the menu gives the message box its focus back, so the
+# phone's Back key would only bring the keyboard up again).
 drive hidekb
 step drive tap "Attach"
-sleep 1
+step drive wait "Take a photo" 8
 drive shot attach-menu
 drive back
 sleep 1
-step drive back
+drive hidekb
+step drive tap "Back"
+step drive wait "Chats" 10
 
 # 5. Settings: permissions and storage.
 step drive tap "Profile"

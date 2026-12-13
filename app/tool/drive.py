@@ -89,15 +89,31 @@ def dump():
     return []
 
 
+def in_front() -> str:
+    """'' when EPISTO is the app on screen, otherwise what is."""
+    out = adb("shell", "dumpsys", "window")
+    m = re.search(r"mCurrentFocus=.*", out)
+    focus = m.group(0) if m else ""
+    return "" if PKG in focus else (focus or "unknown")
+
+
 def find(label: str, seconds: float):
     deadline = time.time() + seconds
     want = label.lower()
     nodes = []
     while time.time() < deadline:
+        # Labels are EPISTO's own: when another app is in front they are stale.
+        other = in_front()
+        if other:
+            nodes = []
+            print(f"EPISTO is not in front ({other.strip()})")
+            time.sleep(1)
+            continue
         nodes = dump()
         visible = [n for n in nodes if on_screen(n)]
         exact = [n for n in visible if n[0].strip().lower() == want]
-        hits = exact or [n for n in visible if want in n[0].lower()]
+        # A short label ("2" on the PIN pad) must match exactly: "2" is in "12:20" too.
+        hits = exact or ([] if len(want) <= 2 else [n for n in visible if want in n[0].lower()])
         if hits:
             # Exact matches first ("Allow" is not "Don't allow"); among the
             # rest the smallest element is the control itself.
@@ -118,7 +134,8 @@ def shot(name: str) -> None:
     png = adb("exec-out", "screencap", "-p", binary=True)
     with open(f"{name}.png", "wb") as f:
         f.write(png)
-    print(f"EPISTO-SHOT {name} {base64.b64encode(png).decode()}")
+    # "rel-": taken from the release build, apart from the integration tests' shots.
+    print(f"EPISTO-SHOT rel-{name} {base64.b64encode(png).decode()}")
 
 
 def main() -> int:

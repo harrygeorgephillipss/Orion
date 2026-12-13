@@ -20,6 +20,8 @@ before showing it to anyone.
 | Notes, Discover, Circles, profiles, privacy settings, export, delete account | Working |
 | Calls | Server signalling and LiveKit tokens built and tested. The app has no calling client yet — it never pretends to ring anyone. |
 | Photos, videos, view once, documents, voice messages | Working on this phone (no server). With a server they wait for encrypted upload |
+| Stickers: your own (made from photos) and EPISTO's twelve | Working on this phone (no server). With a server they wait for encrypted upload |
+| App lock: EPISTO's own PIN, optional fingerprint | Working (PIN emulator tested; fingerprint not yet tried on a real phone). Not encryption: see [SECURITY](docs/SECURITY.md#app-lock) |
 | Notifications | While the app is running, previews off by default. Push is not built yet |
 | Vault/Drafts/Memories | Not built yet |
 

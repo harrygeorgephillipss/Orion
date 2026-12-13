@@ -4,6 +4,7 @@
 // emulator in CI (.github/workflows/android.yml); tool/grant_loop.sh grants
 // the camera, microphone and notification permissions, so no system dialog
 // interrupts the test.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -17,6 +18,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
@@ -422,6 +424,59 @@ void main() {
     await until(tester, 'the PIN check', () => find.text('Enter your current PIN').evaluate().isNotEmpty);
     await enterPin(tester, '2580');
     await until(tester, 'the lock off', () => !state.lock.enabled);
+  });
+
+  // Every other screen, on the emulator's small 320 × 640 screen: anything
+  // that doesn't fit (an overflow) fails this test, and the screenshots are
+  // there to check alignment by eye.
+  testWidgets('a tour of every screen on a small phone', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    GoRouter router() => GoRouter.of(tester.element(find.byType(Navigator).first));
+
+    Future<void> tab(String path, String name) async {
+      router().go(path);
+      await settle(tester, const Duration(milliseconds: 1400));
+      await shot(tester, name);
+    }
+
+    Future<void> open(String path, String name, {Duration wait = const Duration(milliseconds: 1400)}) async {
+      unawaited(router().push(path));
+      await settle(tester, wait);
+      await shot(tester, name);
+      router().pop();
+      await settle(tester, const Duration(milliseconds: 500));
+    }
+
+    await tab('/stories', 'tour-stories');
+    await open('/story-view/0', 'tour-story-viewer', wait: const Duration(milliseconds: 1800));
+    await open('/story-new', 'tour-story-new');
+    await tab('/discover', 'tour-discover');
+    await open('/person/meera', 'tour-person');
+    await open('/requests', 'tour-requests');
+    await tab('/circles', 'tour-circles');
+    await open('/circle/circ-night', 'tour-circle');
+    await open('/circle-new', 'tour-circle-new');
+    await tab('/profile', 'tour-profile');
+    await open('/edit-profile', 'tour-edit-profile');
+    await open('/settings', 'tour-settings');
+    await tab('/chats', 'tour-chats');
+    await open('/new-chat', 'tour-new-chat');
+    await open('/calls', 'tour-calls');
+    await open('/chat/c-night', 'tour-group-chat');
+    await open('/chat/c-sofia', 'tour-request-chat');
+
+    // The create sheet and a new Note.
+    await tester.tap(find.byTooltip('Create: message, Story, Note or Circle'));
+    await settle(tester);
+    await shot(tester, 'tour-create-sheet');
+    await tester.tapAt(const Offset(10, 60));
+    await settle(tester);
+    await tapLabel(tester, 'Your note');
+    await until(tester, 'the note sheet', () => find.text('New Note').evaluate().isNotEmpty);
+    await shot(tester, 'tour-new-note');
+    await tester.tapAt(const Offset(10, 60));
+    await settle(tester);
   });
 
   testWidgets('everything is kept when EPISTO is closed and opened again', (tester) async {
