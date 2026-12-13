@@ -10,6 +10,9 @@ Future<T?> showEpSheet<T>({required BuildContext context, required WidgetBuilder
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    // Over the whole app: a sheet opened inside a tab would otherwise sit
+    // under the tab bar and the + button.
+    useRootNavigator: true,
     builder: (sheetContext) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
       child: SafeArea(

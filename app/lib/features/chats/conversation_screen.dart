@@ -1083,7 +1083,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     child: Center(
                       child: EpNotice(
                         icon: _repo.isLocal ? Icons.phonelink_lock_outlined : Icons.lock_open_rounded,
-                        text: _repo.isLocal ? 'On this phone · sample people · nothing is sent' : 'Not end-to-end encrypted yet (development build)',
+                        text: _repo.isLocal ? 'On this phone · sample people · nothing\u00a0is\u00a0sent' : 'Not end-to-end encrypted yet (development build)',
                         onTap: _showSecurityInfo,
                       ),
                     ),

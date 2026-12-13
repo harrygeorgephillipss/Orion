@@ -170,7 +170,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
               SwitchListTile(
                 secondary: const Icon(Icons.lock_outline_rounded),
                 title: const Text('App lock'),
-                subtitle: Text('EPISTO asks for your ${lock.pinLength}-digit PIN', style: note()),
+                subtitle: Text('EPISTO asks for your ${lock.pinLength}\u2011digit PIN', style: note()),
                 value: true,
                 onChanged: _working ? null : (_) => _turnOff(),
               ),
