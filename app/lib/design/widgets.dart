@@ -183,6 +183,7 @@ class EpIconButton extends StatelessWidget {
     final p = EpPalette.of(context);
     // The label is the button's name for screen readers (not only a tooltip).
     return Semantics(
+      container: true,
       label: label,
       button: true,
       enabled: onPressed != null,

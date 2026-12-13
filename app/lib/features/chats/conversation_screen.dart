@@ -2031,6 +2031,7 @@ class _Composer extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Semantics(
+                        container: true,
                         button: true,
                         label: 'Attach',
                         child: InkResponse(
@@ -2058,6 +2059,7 @@ class _Composer extends StatelessWidget {
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 4),
                                 child: Semantics(
+                                  container: true,
                                   button: true,
                                   label: stickersOpen ? 'Keyboard' : 'Stickers',
                                   excludeSemantics: true,
@@ -2102,6 +2104,7 @@ class _Composer extends StatelessWidget {
                                   child: hasText
                                       ? Semantics(
                                           key: const ValueKey('send'),
+                                          container: true,
                                           button: true,
                                           label: 'Send',
                                           child: InkResponse(
@@ -2119,6 +2122,7 @@ class _Composer extends StatelessWidget {
                                           ? const SizedBox(key: ValueKey('none'), width: 32, height: 32)
                                           : Semantics(
                                               key: const ValueKey('mic'),
+                                              container: true,
                                               button: true,
                                               label: 'Record a voice message',
                                               child: InkResponse(

@@ -29,12 +29,12 @@ late AppState state;
 
 /// The screen, printed in pieces as "EPISTO-SHOT-PART name index count data"
 /// lines that the CI log keeps intact.
-Future<void> shot(WidgetTester tester, String name) async {
+Future<void> shot(WidgetTester tester, String name, {double ratio = 1.5}) async {
   await tester.pump();
   await tester.runAsync(() async {
     final boundary = _shotKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
     if (boundary == null) return;
-    final image = await boundary.toImage(pixelRatio: 1.5);
+    final image = await boundary.toImage(pixelRatio: ratio);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     if (data == null) return;
@@ -426,6 +426,21 @@ void main() {
     await until(tester, 'the lock off', () => !state.lock.enabled);
   });
 
+  testWidgets('everything is kept when EPISTO is closed and opened again', (tester) async {
+    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
+    await settle(tester);
+    // Leaving closes the database; starting again reads it from storage.
+    await tester.runAsync(() => state.signOut());
+    expect(state.hasRepo, isFalse);
+    final resumed = await tester.runAsync(state.resumeOnPhone);
+    expect(resumed, isTrue);
+    await loadMeera(tester);
+    expect(meeraMessages.map((m) => m.body.text), containsAll(['Hello from the integration test', 'Low tide']));
+    expect(meeraMessages.where((m) => m.body.attachment?.kind == 'voice'), isNotEmpty);
+    expect(meeraMessages.where((m) => m.body.attachment?.kind == 'file'), isNotEmpty);
+    expect(state.me!.account.username, 'harry');
+  });
+
   // Every other screen, on the emulator's small 320 × 640 screen: anything
   // that doesn't fit (an overflow) fails this test, and the screenshots are
   // there to check alignment by eye.
@@ -437,16 +452,28 @@ void main() {
     Future<void> tab(String path, String name) async {
       router().go(path);
       await settle(tester, const Duration(milliseconds: 1400));
-      await shot(tester, name);
+      await shot(tester, name, ratio: 1);
     }
 
     Future<void> open(String path, String name, {Duration wait = const Duration(milliseconds: 1400)}) async {
       unawaited(router().push(path));
       await settle(tester, wait);
-      await shot(tester, name);
+      await shot(tester, name, ratio: 1);
       router().pop();
       await settle(tester, const Duration(milliseconds: 500));
     }
+
+    // The create sheet and a new Note.
+    await tester.tap(find.byTooltip('Create: message, Story, Note or Circle'));
+    await settle(tester);
+    await shot(tester, 'tour-create-sheet', ratio: 1);
+    await tester.tapAt(const Offset(10, 60));
+    await settle(tester);
+    await tapLabel(tester, 'Your note');
+    await until(tester, 'the note sheet', () => find.text('New Note').evaluate().isNotEmpty);
+    await shot(tester, 'tour-new-note', ratio: 1);
+    await tester.tapAt(const Offset(10, 60));
+    await settle(tester);
 
     await tab('/stories', 'tour-stories');
     await open('/story-view/0', 'tour-story-viewer', wait: const Duration(milliseconds: 1800));
@@ -466,32 +493,6 @@ void main() {
     await open('/chat/c-night', 'tour-group-chat');
     await open('/chat/c-sofia', 'tour-request-chat');
 
-    // The create sheet and a new Note.
-    await tester.tap(find.byTooltip('Create: message, Story, Note or Circle'));
-    await settle(tester);
-    await shot(tester, 'tour-create-sheet');
-    await tester.tapAt(const Offset(10, 60));
-    await settle(tester);
-    await tapLabel(tester, 'Your note');
-    await until(tester, 'the note sheet', () => find.text('New Note').evaluate().isNotEmpty);
-    await shot(tester, 'tour-new-note');
-    await tester.tapAt(const Offset(10, 60));
-    await settle(tester);
-  });
-
-  testWidgets('everything is kept when EPISTO is closed and opened again', (tester) async {
-    await tester.pumpWidget(RepaintBoundary(key: _shotKey, child: EpistoApp(state: state)));
-    await settle(tester);
-    // Leaving closes the database; starting again reads it from storage.
-    await tester.runAsync(() => state.signOut());
-    expect(state.hasRepo, isFalse);
-    final resumed = await tester.runAsync(state.resumeOnPhone);
-    expect(resumed, isTrue);
-    await loadMeera(tester);
-    expect(meeraMessages.map((m) => m.body.text), containsAll(['Hello from the integration test', 'Low tide']));
-    expect(meeraMessages.where((m) => m.body.attachment?.kind == 'voice'), isNotEmpty);
-    expect(meeraMessages.where((m) => m.body.attachment?.kind == 'file'), isNotEmpty);
-    expect(state.me!.account.username, 'harry');
   });
 
   testWidgets('erasing removes the database and the files', (tester) async {

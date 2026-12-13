@@ -284,6 +284,7 @@ class _Key extends StatelessWidget {
         ? Icon(icon, size: size * 0.4, color: enabled ? p.ink : p.tertiary)
         : Text(label, style: TextStyle(fontSize: size * 0.4, fontWeight: FontWeight.w500, height: 1, color: enabled ? p.ink : p.tertiary));
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: label,

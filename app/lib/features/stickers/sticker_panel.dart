@@ -134,6 +134,7 @@ class _StickerPanelState extends State<StickerPanel> {
   }
 
   Widget _makeTile(EpPalette p) => Semantics(
+        container: true,
         button: true,
         label: 'Make a sticker',
         excludeSemantics: true,
@@ -185,6 +186,7 @@ class _StickerPanelState extends State<StickerPanel> {
         if (i == 0) return _makeTile(p);
         final s = mine[i - 1];
         return Semantics(
+          container: true,
           button: true,
           label: 'Send your sticker $i',
           hint: 'Long press to delete',
@@ -220,6 +222,7 @@ class _StickerPanelState extends State<StickerPanel> {
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 6, crossAxisSpacing: 6),
         itemCount: names.length,
         itemBuilder: (context, i) => Semantics(
+          container: true,
           button: true,
           label: 'Send ${stickerPack[names[i]]} sticker',
           excludeSemantics: true,
@@ -244,6 +247,7 @@ class _Tab extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       label: '$label stickers',
