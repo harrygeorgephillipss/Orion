@@ -9,7 +9,8 @@ import 'package:flutter/widgets.dart';
 /// Only in builds for the emulator check (EPISTO_E2E): every time the
 /// screen's accessibility labels change, they are written to the log with
 /// their positions in screen pixels, as "EPISTO-SEM <n> <i> <count> <part>"
-/// lines (base64 JSON, in parts so long screens survive logcat). The test
+/// lines (base64 JSON, in parts: Android cuts a Flutter log line at about
+/// 1000 characters). The test
 /// driver (tool/drive.py) reads them to find buttons and fields by label and
 /// taps them like a person. Never part of the build people install.
 void startSemanticsProbe() {
@@ -27,7 +28,7 @@ void startSemanticsProbe() {
     // Numbered by time, so reports keep counting up after EPISTO restarts.
     report = math.max(report + 1, DateTime.now().millisecondsSinceEpoch);
     final data = base64Encode(utf8.encode(json));
-    const size = 3000;
+    const size = 800;
     final count = math.max(1, (data.length / size).ceil());
     for (var i = 0; i < count; i++) {
       debugPrint('EPISTO-SEM $report $i $count ${data.substring(i * size, math.min(data.length, (i + 1) * size))}');

@@ -69,13 +69,17 @@ def dump():
             chunk = parts[4] if len(parts) > 4 else ""
             r = reports.setdefault(report, {"count": int(count), "parts": {}})
             r["parts"][int(index)] = chunk
-        complete = [k for k, r in reports.items() if len(r["parts"]) == r["count"]]
-        if complete:
-            latest = max(complete, key=int)
-            r = reports[latest]
+        complete = sorted((k for k, r in reports.items() if len(r["parts"]) == r["count"]), key=int, reverse=True)
+        # The newest report that reads back whole (a cut line spoils a report).
+        for key in complete:
+            r = reports[key]
             data = "".join(r["parts"][i] for i in range(r["count"]))
+            try:
+                items = json.loads(base64.b64decode(data, validate=True))
+            except ValueError:
+                continue
             nodes = []
-            for label, x1, y1, x2, y2, field in json.loads(base64.b64decode(data)):
+            for label, x1, y1, x2, y2, field in items:
                 if x2 <= x1 or y2 <= y1:
                     continue
                 kind = "EditText" if field else ""
