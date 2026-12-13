@@ -165,7 +165,7 @@ class _StoryCard extends StatelessWidget {
     }
     return Semantics(
       button: true,
-      label: '$name, ${group.stories.length} ${group.stories.length == 1 ? 'story' : 'stories'}${group.hasUnseen ? ', new' : ''}',
+      label: '$name, ${group.stories.length} ${group.stories.length == 1 ? 'story' : 'stories'}${group.closeFriends ? ', Close Friends' : ''}${group.hasUnseen ? ', new' : ''}',
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(EpRadius.large),
@@ -190,18 +190,17 @@ class _StoryCard extends StatelessWidget {
                   top: EpSpace.m,
                   child: EpAvatar(id: group.owner.id, name: group.owner.displayName, size: 38, ring: true, ringSeen: !group.hasUnseen),
                 ),
+                // A star for Close Friends: small enough to sit beside the
+                // avatar on the narrowest card (the viewer spells it out).
                 if (group.closeFriends)
                   Positioned(
                     right: EpSpace.m,
-                    top: EpSpace.m,
+                    top: EpSpace.m + 8,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: const Color(0xCC000000), borderRadius: BorderRadius.circular(10)),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        const Icon(Icons.star_rounded, size: 12, color: Color(0xFFFFFFFF)),
-                        const SizedBox(width: 3),
-                        Text('Close Friends', style: EpType.meta.copyWith(color: const Color(0xFFFFFFFF))),
-                      ]),
+                      width: 22,
+                      height: 22,
+                      decoration: const BoxDecoration(color: Color(0xCC000000), shape: BoxShape.circle),
+                      child: const Icon(Icons.star_rounded, size: 14, color: Color(0xFFFFFFFF)),
                     ),
                   ),
                 Positioned(
