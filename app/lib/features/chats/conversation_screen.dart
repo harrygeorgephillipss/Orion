@@ -20,6 +20,7 @@ import '../../core/repository.dart';
 import '../../core/sticker_pack.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../../design/widgets.dart';
 import '../stickers/sticker_art.dart';
 import '../stickers/sticker_panel.dart';
@@ -381,6 +382,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
+          scrollable: true,
           title: Text(kind == 'video' ? 'Video call' : 'Voice call'),
           content: Text(r.message ?? 'Calling is not available yet.'),
           actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('OK'))],
@@ -395,6 +397,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Encryption status'),
         content: Text(
           _repo.isLocal
@@ -412,6 +415,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Attachments need encrypted upload'),
         content: const Text('With an EPISTO server, photos, videos, documents and voice messages will be encrypted on your phone before upload. '
             'The server side is ready; this build does not upload them yet. In on-phone mode they work fully and stay on this phone.'),
@@ -585,6 +589,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Stickers need encrypted upload'),
         content: const Text('A sticker is a picture, so with an EPISTO server it would be encrypted on your phone and uploaded, '
             'like photos. This build can’t do that with a server yet. In on-phone mode you can make, keep and send stickers.'),
@@ -649,7 +654,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   }
 
   void _stickerActions(File file) {
-    showModalBottomSheet<void>(
+    showEpSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -782,7 +787,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   void _fileActions(Attachment a, File file) {
     final pal = EpPalette.of(context);
-    showModalBottomSheet<void>(
+    showEpSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(
@@ -826,7 +831,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
   void _messageActions(ChatMessage m) {
     final mine = m.senderId == _myId;
     final canDelete = mine && m.sendState == SendState.sent && !m.deleted && DateTime.now().difference(m.createdAt) < const Duration(hours: 48);
-    showModalBottomSheet<void>(
+    showEpSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(
@@ -1686,6 +1691,7 @@ class _VoiceBubble extends StatelessWidget {
                     SizedBox.square(dimension: 40, child: UploadRing(progress: progress!, size: 40, dark: false))
                   else
                     Semantics(
+                      container: true,
                       button: true,
                       label: playing ? 'Pause voice message' : 'Play voice message',
                       child: GestureDetector(
@@ -2193,6 +2199,7 @@ class _RecordingBar extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Semantics(
+          container: true,
           button: true,
           label: 'Send voice message',
           child: InkResponse(

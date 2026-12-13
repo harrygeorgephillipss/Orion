@@ -164,6 +164,7 @@ class _StoryCard extends StatelessWidget {
       );
     }
     return Semantics(
+      container: true,
       button: true,
       label: '$name, ${group.stories.length} ${group.stories.length == 1 ? 'story' : 'stories'}${group.closeFriends ? ', Close Friends' : ''}${group.hasUnseen ? ', new' : ''}',
       child: InkWell(

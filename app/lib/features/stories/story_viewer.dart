@@ -339,7 +339,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
                         )
                       : Row(children: [
                           Expanded(
-                            child: TextField(
+                            child: LayoutBuilder(builder: (context, box) => TextField(
                               controller: _reply,
                               focusNode: _replyFocus,
                               enabled: s.allowReplies,
@@ -347,7 +347,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
                               textInputAction: TextInputAction.send,
                               style: EpType.body.copyWith(color: white),
                               decoration: InputDecoration(
-                                hintText: s.allowReplies ? 'Reply privately to ${group.owner.displayName.split(' ').first}' : 'Replies are off',
+                                hintText: s.allowReplies ? replyHint(context, group.owner.displayName, box.maxWidth - 36) : 'Replies are off',
                                 hintStyle: EpType.body.copyWith(color: white.withValues(alpha: 0.7)),
                                 filled: true,
                                 fillColor: const Color(0x55000000),
@@ -356,7 +356,7 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
                                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: white)),
                                 disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: white.withValues(alpha: 0.3))),
                               ),
-                            ),
+                            )),
                           ),
                           IconButton(
                             tooltip: 'React with a heart',
@@ -378,6 +378,22 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with SingleTicker
       ),
     );
   }
+}
+
+/// "Reply privately to Anaya" where it fits, "Reply to Anaya" where it would be
+/// cut short (a narrow phone, or large text).
+String replyHint(BuildContext context, String displayName, double room) {
+  final first = displayName.split(' ').first;
+  final long = 'Reply privately to $first';
+  final painter = TextPainter(
+    text: TextSpan(text: long, style: EpType.body),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final fits = painter.width <= room;
+  painter.dispose();
+  return fits ? long : 'Reply to $first';
 }
 
 class _StoryContent extends StatelessWidget {

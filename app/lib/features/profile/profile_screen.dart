@@ -118,6 +118,7 @@ class _ProfileBody extends StatelessWidget {
                 children: [
                   Text('@${a.username}', style: EpType.callout.copyWith(color: p.secondary)),
                   Semantics(
+                    container: true,
                     button: true,
                     label: 'Copy Episto ID ${a.epistoId}',
                     child: InkWell(

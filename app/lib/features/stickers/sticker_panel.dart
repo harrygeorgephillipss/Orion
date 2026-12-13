@@ -9,6 +9,7 @@ import '../../core/repository.dart';
 import '../../core/sticker_pack.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../../design/widgets.dart';
 import 'sticker_art.dart';
 import 'sticker_editor.dart';
@@ -54,7 +55,7 @@ class _StickerPanelState extends State<StickerPanel> {
   }
 
   Future<void> _make() async {
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showEpSheet<ImageSource>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -98,6 +99,7 @@ class _StickerPanelState extends State<StickerPanel> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete this sticker?'),
         content: const Text('It leaves your stickers. Where you already sent it, it stays in the chat.'),
         actions: [

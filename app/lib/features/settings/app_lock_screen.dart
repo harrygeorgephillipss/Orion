@@ -6,6 +6,7 @@ import '../../core/lock/app_lock.dart';
 import '../../core/lock/biometrics.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../../design/widgets.dart';
 import '../lock/pin_screens.dart';
 
@@ -65,6 +66,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
           final also = await showDialog<bool>(
             context: context,
             builder: (dialogContext) => AlertDialog(
+              scrollable: true,
               title: const Text('Unlock with your fingerprint too?'),
               content: const Text('Your PIN always works as well. Any fingerprint saved on this phone will be able to open EPISTO.'),
               actions: [
@@ -112,7 +114,7 @@ class _AppLockScreenState extends State<AppLockScreen> {
   static String afterLabel(int seconds) => AppLockScreenLabels.after(seconds);
 
   void _pickAfter() {
-    showModalBottomSheet<void>(
+    showEpSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -203,7 +205,8 @@ class _AppLockScreenState extends State<AppLockScreen> {
                 ),
               if (bio == BiometricAvailability.notEnrolled)
                 Padding(
-                  padding: const EdgeInsets.only(left: 56),
+                  // The button's own 12 px inset puts its text under the title above.
+                  padding: const EdgeInsets.only(left: 44),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton(onPressed: _openFingerprintSettings, child: const Text('Add a fingerprint')),

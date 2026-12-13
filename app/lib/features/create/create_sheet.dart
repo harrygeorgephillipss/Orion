@@ -2,12 +2,13 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../notes/notes.dart';
 
 /// The central Create action: message, Story, Note or Circle.
 Future<void> showCreateSheet(BuildContext context) {
   final router = GoRouter.of(context);
-  return showModalBottomSheet<void>(
+  return showEpSheet<void>(
     context: context,
     builder: (sheetContext) {
       final p = EpPalette.of(sheetContext);

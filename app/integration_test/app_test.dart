@@ -469,11 +469,13 @@ void main() {
     await shot(tester, 'tour-create-sheet', ratio: 1);
     await tester.tapAt(const Offset(10, 60));
     await settle(tester);
-    await tapLabel(tester, 'Your note');
+    await tapText(tester, 'Your note');
     await until(tester, 'the note sheet', () => find.text('New Note').evaluate().isNotEmpty);
     await shot(tester, 'tour-new-note', ratio: 1);
-    await tester.tapAt(const Offset(10, 60));
+    // With the keyboard up the sheet can reach the top, so close it directly.
+    Navigator.of(tester.element(find.text('New Note').last)).pop();
     await settle(tester);
+    expect(find.text('New Note'), findsNothing);
 
     await tab('/stories', 'tour-stories');
     await open('/story-view/0', 'tour-story-viewer', wait: const Duration(milliseconds: 1800));

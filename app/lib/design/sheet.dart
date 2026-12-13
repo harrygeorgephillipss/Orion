@@ -1,0 +1,21 @@
+import 'package:flutter/material.dart';
+
+/// A bottom sheet that fits any phone. It is as tall as what is in it, but
+/// never taller than the screen below the status bar, it stays above the
+/// keyboard, and it scrolls when its content doesn't fit (a small phone,
+/// large text or a long list of options). A plain sheet stops at 9/16 of the
+/// screen and its content overflows past that.
+Future<T?> showEpSheet<T>({required BuildContext context, required WidgetBuilder builder}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(child: builder(sheetContext)),
+      ),
+    ),
+  );
+}

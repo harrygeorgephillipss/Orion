@@ -8,6 +8,7 @@ import '../auth/welcome_screen.dart';
 import 'app_lock_screen.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../../design/widgets.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -35,6 +36,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _showCodes(List<String> codes) => showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
+          scrollable: true,
           title: const Text('New recovery codes'),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Your old codes no longer work. Save these somewhere private.'),
@@ -60,6 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Delete your account?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('This permanently deletes your profile, Stories, Notes, Circle posts, passkeys and devices. '
@@ -90,6 +93,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('Erase EPISTO on this phone?'),
         content: const Text('This deletes your profile, every chat, photo, video, voice message and file, your Notes and Stories '
             'from this phone. It cannot be undone.'),
@@ -125,7 +129,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text(title),
           subtitle: Text(options.firstWhere((o) => o.$1 == value, orElse: () => options.first).$2, style: EpType.footnote.copyWith(color: p.secondary)),
           trailing: Icon(Icons.chevron_right_rounded, color: p.secondary),
-          onTap: () => showModalBottomSheet<void>(
+          onTap: () => showEpSheet<void>(
             context: context,
             builder: (sheetContext) => SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [

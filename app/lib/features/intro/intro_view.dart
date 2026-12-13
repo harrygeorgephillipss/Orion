@@ -527,6 +527,7 @@ class _Dots extends StatelessWidget {
       children: [
         for (var i = 0; i < 3; i++)
           Semantics(
+            container: true,
             button: true,
             selected: i == page,
             label: 'Intro page ${i + 1} of 3',

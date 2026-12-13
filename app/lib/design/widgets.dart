@@ -142,6 +142,7 @@ class EpChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       child: Material(

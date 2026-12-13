@@ -164,6 +164,7 @@ class _CreateStoryScreenState extends State<CreateStoryScreen> {
             Wrap(spacing: EpSpace.s, children: [
               for (final b in StoryStyle.backgrounds)
                 Semantics(
+                  container: true,
                   button: true,
                   selected: _background == b,
                   label: b,

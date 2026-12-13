@@ -330,6 +330,7 @@ class _MediaSendScreenState extends State<MediaSendScreen> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Semantics(
+                        container: true,
                         button: true,
                         toggled: _once,
                         label: 'View once',
@@ -381,6 +382,7 @@ class _MediaSendScreenState extends State<MediaSendScreen> {
                       ),
                       const SizedBox(width: 8),
                       Semantics(
+                        container: true,
                         button: true,
                         label: 'Send',
                         child: InkResponse(
@@ -431,6 +433,7 @@ class _Pill extends StatelessWidget {
   Widget build(BuildContext context) {
     const white = Color(0xFFFFFFFF);
     return Semantics(
+      container: true,
       button: true,
       toggled: selected,
       child: GestureDetector(

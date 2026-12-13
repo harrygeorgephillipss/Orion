@@ -5,6 +5,7 @@ import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../design/async_view.dart';
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../../design/widgets.dart';
 
 /// Compact horizontal Notes row shown at the top of Chats.
@@ -53,7 +54,7 @@ class NotesTray extends StatelessWidget {
 
   void _showNote(BuildContext context, NoteItem n) {
     final p = EpPalette.of(context);
-    showModalBottomSheet<void>(
+    showEpSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Padding(
@@ -117,6 +118,7 @@ class _NoteBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = EpPalette.of(context);
     return Semantics(
+      container: true,
       button: true,
       label: '$label: $text',
       child: InkWell(
@@ -155,9 +157,8 @@ class _NoteBubble extends StatelessWidget {
 
 /// Bottom sheet to post (or remove) a Note.
 Future<void> showNoteComposer(BuildContext context, {Note? existing}) {
-  return showModalBottomSheet<void>(
+  return showEpSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => _NoteComposer(existing: existing),
   );
 }
@@ -212,7 +213,7 @@ class _NoteComposerState extends State<_NoteComposer> {
     final p = EpPalette.of(context);
     const prompts = [('reading', 'Reading'), ('listening', 'Listening'), ('watching', 'Watching'), ('working_on', 'Working on'), ('feeling', 'Feeling')];
     return Padding(
-      padding: EdgeInsets.fromLTRB(EpSpace.xxl, 0, EpSpace.xxl, MediaQuery.viewInsetsOf(context).bottom + EpSpace.xxl),
+      padding: const EdgeInsets.fromLTRB(EpSpace.xxl, 0, EpSpace.xxl, EpSpace.xxl),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

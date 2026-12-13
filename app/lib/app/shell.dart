@@ -72,6 +72,7 @@ class _NavItem extends StatelessWidget {
     final p = EpPalette.of(context);
     final color = selected ? p.ink : p.secondary;
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       label: label,

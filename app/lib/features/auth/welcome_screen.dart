@@ -466,6 +466,7 @@ Future<void> showServerDialog(BuildContext context) async {
     context: context,
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setLocal) => AlertDialog(
+        scrollable: true,
         title: const Text('Your EPISTO server'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

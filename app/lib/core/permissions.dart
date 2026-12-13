@@ -69,6 +69,7 @@ abstract final class Permissions {
     final open = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         icon: Icon(p.icon),
         title: Text('${p.title} is off for EPISTO'),
         content: Text('${p.why}\n\nTurn it on in your phone’s Settings, under Permissions.'),
