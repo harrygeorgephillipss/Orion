@@ -1,7 +1,7 @@
 name: episto
 description: "EPISTO — a quieter way to connect. Phone-number-free messaging, Stories, Notes, Discover and Circles."
 publish_to: "none"
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: ">=3.8.0 <4.0.0"
