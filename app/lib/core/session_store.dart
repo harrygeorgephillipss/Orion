@@ -8,6 +8,7 @@ class SessionStore {
 
   static const _token = 'episto.token';
   static const _device = 'episto.deviceId';
+  static const _deviceKey = 'episto.deviceKey';
   static const _server = 'episto.server';
   static const _theme = 'episto.theme';
   static const _local = 'episto.local';
@@ -17,6 +18,11 @@ class SessionStore {
 
   Future<String?> token() => _read(_token);
   Future<String?> deviceId() => _read(_device);
+
+  /// This phone's device key (32 random bytes): renews the session without a
+  /// passkey prompt. The server keeps only its SHA-256.
+  Future<String?> deviceKey() => _read(_deviceKey);
+  Future<void> setDeviceKey(String? key) => key == null ? _s.delete(key: _deviceKey) : _s.write(key: _deviceKey, value: key);
   Future<String?> server() => _read(_server);
   Future<String?> theme() => _read(_theme);
   /// EPISTO runs on this phone only (no server account).
@@ -38,6 +44,13 @@ class SessionStore {
 
   Future<void> clearSession() async {
     await _s.delete(key: _token);
+  }
+
+  /// Signing out: this phone keeps nothing that could sign it back in.
+  Future<void> forgetDevice() async {
+    await _s.delete(key: _token);
+    await _s.delete(key: _deviceKey);
+    await _s.delete(key: _device);
   }
 
   Future<void> setServer(String url) => _s.write(key: _server, value: url);

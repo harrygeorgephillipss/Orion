@@ -17,6 +17,28 @@ String _explain(Object e) {
   return PasskeyService.explain(e);
 }
 
+/// When a phone can't make a passkey: asks whether to go on with a device key.
+Future<bool> _offerDeviceKey(BuildContext context, Object error) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      scrollable: true,
+      title: const Text('No passkey on this phone'),
+      content: Text(
+        '${PasskeyService.explain(error)}\n\n'
+        'You can go on without one: EPISTO keeps a secret key for your account in this phone\'s secure storage instead. '
+        'Save the recovery codes you\'ll see next: they are how you get back in on a new phone. '
+        'You can add a passkey later in Settings.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Continue without')),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
 /// The first screen: the animated intro, then the ways in.
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -74,8 +96,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
         children: [
           FilledButton.icon(
             onPressed: _busy ? null : () => context.push('/welcome/create'),
-            icon: const Icon(Icons.key_rounded, size: 20),
-            label: const Text('Create account with a passkey'),
+            icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
+            label: const Text('Create account'),
           ),
           const SizedBox(height: 10),
           OutlinedButton(onPressed: _busy ? null : () => _run(AppScope.read(context).signIn), child: _busy ? spinner : const Text('I already have an account')),
@@ -352,7 +374,42 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
       return;
     }
     final state = AppScope.read(context);
-    await _run(() => state.register(username: _username.text.trim(), displayName: name));
+    final username = _username.text.trim();
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await state.register(username: username, displayName: name);
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ApiException || e is StateError) {
+        showToast(context, _explain(e));
+      } else if (PasskeyService.isCancel(e)) {
+        showToast(context, 'Passkey request cancelled. You can also create the account without one.');
+      } else if (await _offerDeviceKey(context, e) && mounted) {
+        await _withoutPasskey(username, name);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _withoutPasskey(String username, String name) async {
+    final state = AppScope.read(context);
+    try {
+      await state.registerWithDeviceKey(username: username, displayName: name);
+    } catch (e) {
+      if (mounted) showToast(context, _explain(e));
+    }
+  }
+
+  Future<void> _createWithoutPasskey() async {
+    if (!await _ensureServer() || !mounted) return;
+    final name = _name.text.trim().isEmpty ? _username.text.trim() : _name.text.trim();
+    if (_username.text.trim().length < 3) {
+      showToast(context, 'Choose a username first');
+      return;
+    }
+    await _run(() => _withoutPasskey(_username.text.trim(), name));
   }
 
   @override
@@ -374,7 +431,8 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                 Text('Create your account', style: EpType.largeTitle.copyWith(color: p.ink)),
                 const SizedBox(height: EpSpace.m),
                 Text(
-                  'No phone number, ever. Your passkey — fingerprint, face or screen lock — is how you sign in.',
+                  'No phone number, ever. A passkey — fingerprint, face or screen lock — signs you in. '
+                  'Phones that can\'t make one keep a secret key in their secure storage instead.',
                   style: EpType.callout.copyWith(color: p.secondary),
                 ),
                 if (state.problem != null) ...[
@@ -439,7 +497,11 @@ class _CreateAccountScreenState extends State<CreateAccountScreen> {
                 FilledButton.icon(
                   onPressed: _busy ? null : _create,
                   icon: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.fingerprint_rounded),
-                  label: const Text('Create account with a passkey'),
+                  label: const Text('Create account'),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : _createWithoutPasskey,
+                  child: Text('Create without a passkey', style: EpType.footnote.copyWith(color: p.secondary)),
                 ),
                 const SizedBox(height: EpSpace.l),
                 Divider(color: p.hairline),
@@ -533,6 +595,27 @@ class _RecoverScreenState extends State<RecoverScreen> {
     }
   }
 
+  Future<void> _finishWithPasskey() async {
+    final state = AppScope.read(context);
+    setState(() => _busy = true);
+    try {
+      await state.finishRecovery();
+    } catch (e) {
+      if (!mounted) return;
+      if (e is ApiException || e is StateError || PasskeyService.isCancel(e)) {
+        showToast(context, _explain(e));
+      } else if (await _offerDeviceKey(context, e) && mounted) {
+        try {
+          await state.finishRecoveryWithDeviceKey();
+        } catch (e2) {
+          if (mounted) showToast(context, _explain(e2));
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -558,15 +641,20 @@ class _RecoverScreenState extends State<RecoverScreen> {
                   Text('One more step', style: EpType.title.copyWith(color: p.ink)),
                   const SizedBox(height: EpSpace.m),
                   Text(
-                    'Your recovery code worked. Create a new passkey on this phone to finish. '
+                    'Your recovery code worked. Create a new passkey on this phone to finish, or go on without one. '
                     'Your other devices were told that a recovery code was used.',
                     style: EpType.callout.copyWith(color: p.secondary),
                   ),
                   const SizedBox(height: EpSpace.xxl),
                   FilledButton.icon(
-                    onPressed: _busy ? null : () => _run(state.finishRecovery),
+                    onPressed: _busy ? null : _finishWithPasskey,
                     icon: const Icon(Icons.fingerprint_rounded),
                     label: const Text('Create a new passkey'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _run(state.finishRecoveryWithDeviceKey),
+                    child: const Text('Continue without a passkey'),
                   ),
                   TextButton(onPressed: () => state.signOut(), child: const Text('Cancel recovery')),
                 ]

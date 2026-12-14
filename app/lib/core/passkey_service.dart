@@ -24,6 +24,12 @@ class PasskeyService {
     return res.toJson();
   }
 
+  /// The person closed the passkey prompt (not a failure of the phone).
+  static bool isCancel(Object error) {
+    final name = error.runtimeType.toString();
+    return name.contains('Cancel') || error.toString().toLowerCase().contains('cancel');
+  }
+
   /// Turns platform errors into a sentence a person can act on.
   static String explain(Object error) {
     final name = error.runtimeType.toString();

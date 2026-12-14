@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -140,7 +141,7 @@ class AppState extends ChangeNotifier {
     await bootstrap();
   }
 
-  Future<void> _startApi(String token) async {
+  Future<void> _startApi(String token, {bool renewed = false}) async {
     final api = ApiClient(baseUrl: server, token: token);
     try {
       final m = Me.fromJson(await api.get('/v1/me'));
@@ -151,6 +152,16 @@ class AppState extends ChangeNotifier {
     } on ApiException catch (e) {
       api.close();
       if (e.isAuth) {
+        // An expired session: this phone's device key gets a new one quietly.
+        if (!renewed) {
+          final r = await _renewWithDeviceKey();
+          if (r.token != null) return _startApi(r.token!, renewed: true);
+          if (r.problem != null) {
+            problem = r.problem;
+            _set(AuthStatus.unreachable);
+            return;
+          }
+        }
         await store.clearSession();
         problem = 'Your session ended. Please sign in again.';
         _set(AuthStatus.signedOut);
@@ -270,6 +281,100 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ── Device keys ───────────────────────────────────────────────────────
+  // 32 random bytes made on this phone and kept in Keystore-backed storage;
+  // the server stores only a hash. They renew the session without a passkey
+  // prompt, and sign up phones that can't make a passkey (server:
+  // auth/device-keys.js, docs/SECURITY.md → Device keys).
+
+  static String newDeviceKey() {
+    final r = Random.secure();
+    final bytes = List<int>.generate(32, (_) => r.nextInt(256));
+    return base64Url.encode(bytes).replaceAll('=', '');
+  }
+
+  /// A new session from this phone's device key. `problem` is set when the
+  /// server couldn't be asked (keep everything and try again later); both are
+  /// null when there is no key or the server refused it.
+  Future<({String? token, String? problem})> _renewWithDeviceKey() async {
+    final key = await store.deviceKey();
+    final deviceId = await store.deviceId();
+    if (key == null || deviceId == null || !hasServer) return (token: null, problem: null);
+    final api = _anon();
+    try {
+      final res = await api.post('/v1/auth/device/login', {'deviceId': deviceId, 'deviceKey': key});
+      final token = jStr(res['token']);
+      await store.saveSession(token: token, deviceId: jStr(res['deviceId'], deviceId));
+      return (token: token, problem: null);
+    } on ApiException catch (e) {
+      if (e.isAuth) {
+        // Revoked or deleted: the key is useless now.
+        await store.setDeviceKey(null);
+        return (token: null, problem: null);
+      }
+      return (token: null, problem: e.message);
+    } catch (e) {
+      return (token: null, problem: 'Could not reach the server: $e');
+    } finally {
+      api.close();
+    }
+  }
+
+  /// Gives this phone a device key on the server (after a passkey sign-up or
+  /// sign-in), so later sessions renew without a prompt. Best effort.
+  Future<void> _attachDeviceKey(String token) async {
+    final key = newDeviceKey();
+    final api = ApiClient(baseUrl: server, token: token);
+    try {
+      await api.put('/v1/auth/device/key', {'deviceKey': key});
+      await store.setDeviceKey(key);
+    } catch (e) {
+      debugPrint('EPISTO: no device key for quiet session renewal: $e');
+    } finally {
+      api.close();
+    }
+  }
+
+  /// Creates the account without a passkey: for phones that can't make one.
+  Future<void> registerWithDeviceKey({required String username, required String displayName}) async {
+    final api = _anon();
+    final key = newDeviceKey();
+    try {
+      final res = await api.post('/v1/auth/device/register', {
+        'username': username,
+        'displayName': displayName,
+        'deviceKey': key,
+        'deviceName': _deviceName,
+        'platform': Platform.operatingSystem,
+      });
+      await store.saveSession(token: jStr(res['token']), deviceId: jStr(res['deviceId']));
+      await store.setDeviceKey(key);
+      await store.setLocal(false);
+      pendingRecoveryCodes = jStrList(res['recoveryCodes']);
+      await _startApi(jStr(res['token']));
+    } finally {
+      api.close();
+    }
+  }
+
+  /// Ends account recovery with a device key instead of a new passkey.
+  Future<void> finishRecoveryWithDeviceKey() async {
+    final token = await store.token();
+    if (token == null) throw StateError('Start recovery again.');
+    final key = newDeviceKey();
+    final api = ApiClient(baseUrl: server, token: token);
+    try {
+      final res = await api.put('/v1/auth/device/key', {'deviceKey': key});
+      await store.setDeviceKey(key);
+      final codes = jStrList(res['recoveryCodes']);
+      if (codes.isNotEmpty) pendingRecoveryCodes = codes;
+    } finally {
+      api.close();
+    }
+    me = await repo.me();
+    _set(AuthStatus.signedIn);
+  }
+
   // ── Passkey sign-up / sign-in ─────────────────────────────────────────
   Future<void> register({required String username, required String displayName}) async {
     final api = _anon();
@@ -284,6 +389,7 @@ class AppState extends ChangeNotifier {
       await store.saveSession(token: jStr(res['token']), deviceId: jStr(res['deviceId']));
       await store.setLocal(false);
       pendingRecoveryCodes = jStrList(res['recoveryCodes']);
+      await _attachDeviceKey(jStr(res['token']));
       await _startApi(jStr(res['token']));
     } finally {
       api.close();
@@ -303,6 +409,7 @@ class AppState extends ChangeNotifier {
       });
       await store.saveSession(token: jStr(res['token']), deviceId: jStr(res['deviceId']));
       await store.setLocal(false);
+      await _attachDeviceKey(jStr(res['token']));
       await _startApi(jStr(res['token']));
     } finally {
       api.close();
@@ -331,6 +438,8 @@ class AppState extends ChangeNotifier {
   Future<void> finishRecovery() async {
     final codes = await repo.addPasskey();
     if (codes != null) pendingRecoveryCodes = codes;
+    final token = await store.token();
+    if (token != null) await _attachDeviceKey(token);
     me = await repo.me();
     _set(AuthStatus.signedIn);
   }
@@ -405,7 +514,7 @@ class AppState extends ChangeNotifier {
         debugPrint('EPISTO: could not erase on-phone data: $e');
       }
     }
-    await store.clearSession();
+    await store.forgetDevice();
     await store.setLocal(false);
     await _replaceRepo(null);
     await lock.forget();
@@ -428,8 +537,20 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut({String? message}) async {
     final r = _repo;
-    if (r != null) await r.signOut();
-    await store.clearSession();
+    if (r != null) {
+      // Revoking this device ends its sessions and its device key on the
+      // server; plain sign-out is the fallback.
+      final deviceId = await store.deviceId();
+      var revoked = false;
+      if (!r.isLocal && deviceId != null) {
+        try {
+          await r.revokeDevice(deviceId);
+          revoked = true;
+        } catch (_) {}
+      }
+      if (!revoked) await r.signOut();
+    }
+    await store.forgetDevice();
     await store.setLocal(false);
     await _replaceRepo(null);
     me = null;

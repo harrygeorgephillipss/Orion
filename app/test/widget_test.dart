@@ -59,7 +59,7 @@ void main() {
     for (var i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Create account with a passkey'), findsOneWidget);
+    expect(find.text('Create account'), findsOneWidget);
     expect(find.text('I already have an account'), findsOneWidget);
     expect(find.text('Use EPISTO on this phone only'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

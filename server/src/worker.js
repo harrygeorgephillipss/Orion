@@ -115,7 +115,9 @@ export class EpistoServer extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     this.adoptOrigin(url);
-    if (url.pathname === '/v1/ws') return this.upgrade(request);
+    // A plain request to /v1/ws falls through to the router (404), as on Node.
+    const isUpgrade = (request.headers.get('upgrade') || '').toLowerCase() === 'websocket';
+    if (url.pathname === '/v1/ws' && isUpgrade) return this.upgrade(request);
     if (url.pathname.startsWith('/__test/')) {
       return testMode(this.env, url) ? this.testHook(request, url) : toResponse({ type: 'json', status: 404, body: { error: { code: 'not_found', message: 'Not found' } }, headers: {} });
     }
@@ -133,9 +135,6 @@ export class EpistoServer extends DurableObject {
   }
 
   upgrade(request) {
-    if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') {
-      return new Response('Expected a WebSocket', { status: 426 });
-    }
     const origin = request.headers.get('origin');
     const allowed = this.config.origins.filter((o) => o.startsWith('http'));
     if (origin && !allowed.includes(origin)) return new Response(null, { status: 403 });

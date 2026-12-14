@@ -32,6 +32,10 @@ async function startWorkerServer(overrides) {
     publicUrl: 'https://episto.test',
     allowDevPlaintext: true,
     rateLimitScale: 100,
+    // As on Node, the app isn't linked until a test says so (wrangler.jsonc
+    // sets the real certificate for deployments).
+    androidPackage: '',
+    androidCertFingerprints: [],
     ...overrides,
   };
   const hook = async (p, body = {}) => {

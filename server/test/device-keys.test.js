@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { startServer, call, register, registerWithDeviceKey, newDeviceKey, connectPair, User, b64, cmid } from './helpers/harness.js';
+import { startServer, call, register, registerWithDeviceKey, newDeviceKey, connectPair, User, b64, cmid, workerMode } from './helpers/harness.js';
 import { SoftAuthenticator } from './helpers/softauthn.js';
 import { EPISTO_ID_RE } from '../src/lib/security.js';
 import { VERSION } from '../src/version.js';
@@ -127,6 +127,12 @@ describe('device keys switched off', () => {
     assert.equal(r.status, 403);
     assert.equal(r.body.error.code, 'device_keys_disabled');
   });
+});
+
+test('the Cloudflare database enforces foreign keys (account deletion cascades)', { skip: !workerMode && 'Cloudflare only' }, async () => {
+  const srv = await startServer();
+  const info = await srv.info();
+  assert.equal(info.foreignKeys, true);
 });
 
 test('version.js matches package.json', () => {
