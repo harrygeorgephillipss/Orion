@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
 
@@ -44,7 +45,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         onEdited: () => setState(() => _key = UniqueKey()),
       ),
     );
-    if (_isTab) return Scaffold(body: SafeArea(bottom: false, child: body));
+    // As a section: see-through (the sections' background is drawn behind
+    // all five), fading at the top and above the tab bar.
+    if (_isTab) return Scaffold(backgroundColor: const Color(0x00000000), body: SafeArea(bottom: false, child: EpTabBody(child: body)));
     return Scaffold(appBar: AppBar(), body: body);
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
 import 'story_style.dart';
@@ -25,9 +26,11 @@ class _StoriesScreenState extends State<StoriesScreen> {
     final p = EpPalette.of(context);
     final repo = AppScope.of(context).repo;
     return Scaffold(
+      backgroundColor: const Color(0x00000000),
       body: SafeArea(
         bottom: false,
-        child: AsyncView<List<StoryGroup>>(
+        child: EpTabBody(
+          child: AsyncView<List<StoryGroup>>(
           key: _reloadKey,
           load: repo.storyFeed,
           builder: (context, groups, reload) {
@@ -37,10 +40,10 @@ class _StoriesScreenState extends State<StoriesScreen> {
               child: CustomScrollView(
                 slivers: [
                   SliverToBoxAdapter(
-                    child: Padding(
+                    child: EpLargeTitle(
+                      'Stories',
                       padding: const EdgeInsets.fromLTRB(EpSpace.xl, EpSpace.l, EpSpace.s, EpSpace.m),
-                      child: Row(children: [
-                        Expanded(child: Text('Stories', style: EpType.largeTitle.copyWith(color: p.ink))),
+                      actions: [
                         EpIconButton(
                           icon: Icons.add_circle_outline_rounded,
                           label: 'New Story',
@@ -49,7 +52,7 @@ class _StoriesScreenState extends State<StoriesScreen> {
                             _refresh();
                           },
                         ),
-                      ]),
+                      ],
                     ),
                   ),
                   SliverPadding(
@@ -92,6 +95,7 @@ class _StoriesScreenState extends State<StoriesScreen> {
               ),
             );
           },
+        ),
         ),
       ),
     );

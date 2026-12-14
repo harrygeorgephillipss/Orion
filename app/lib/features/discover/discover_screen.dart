@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
 
@@ -81,18 +82,20 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     final repo = state.repo;
     final myInterests = state.me?.interests ?? const <String>[];
     return Scaffold(
+      backgroundColor: const Color(0x00000000),
       body: SafeArea(
         bottom: false,
-        child: ListView(
+        child: EpTabBody(
+          child: ListView(
           padding: const EdgeInsets.only(bottom: 120),
           children: [
-            Padding(
+            EpLargeTitle(
+              'Discover',
               padding: const EdgeInsets.fromLTRB(EpSpace.xl, EpSpace.l, EpSpace.s, EpSpace.s),
-              child: Row(children: [
-                Expanded(child: Text('Discover', style: EpType.largeTitle.copyWith(color: p.ink))),
+              actions: [
                 EpIconButton(icon: Icons.person_add_alt_1_rounded, label: 'Connection requests', onPressed: () => context.push('/requests')),
                 EpIconButton(icon: Icons.share_rounded, label: 'Copy my invitation link', onPressed: _shareInvite),
-              ]),
+              ],
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: EpSpace.l, vertical: EpSpace.s),
@@ -109,7 +112,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             if (_results != null) ..._buildResults(context, _results!) else ...[
               SizedBox(
                 height: 50,
-                child: ListView(
+                child: EdgeFade(
+                  child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: EpSpace.l, vertical: 8),
                   children: [
@@ -129,6 +133,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                         })),
                       ),
                   ],
+                  ),
                 ),
               ),
               if (myInterests.isEmpty)
@@ -175,6 +180,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               ),
             ],
           ],
+          ),
         ),
       ),
     );

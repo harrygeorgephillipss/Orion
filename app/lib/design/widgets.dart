@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
 import 'tokens.dart';
 
 /// The EPISTO mark: two concentric arcs left open at one point, with a dot
@@ -145,9 +146,19 @@ class EpChip extends StatelessWidget {
       container: true,
       button: true,
       selected: selected,
-      child: Material(
-        color: selected ? p.ink : (outlined ? p.ground : p.surface),
-        shape: StadiumBorder(side: outlined && !selected ? BorderSide(color: p.border) : BorderSide.none),
+      child: Pressable(
+        enabled: onTap != null,
+        child: AnimatedContainer(
+        // The chosen one fills in smoothly.
+        duration: const Duration(milliseconds: 220),
+        curve: EpCurves.ease,
+        decoration: ShapeDecoration(
+          color: selected ? p.ink : (outlined ? p.ground : p.surface),
+          shape: StadiumBorder(side: outlined && !selected ? BorderSide(color: p.border) : BorderSide.none),
+        ),
+        child: Material(
+        type: MaterialType.transparency,
+        shape: const StadiumBorder(),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
@@ -158,12 +169,15 @@ class EpChip extends StatelessWidget {
             // to fill (a Wrap would otherwise stretch every chip to full width).
             child: Center(
               widthFactor: 1,
-              child: Text(
-                label,
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 220),
                 style: EpType.footnote.copyWith(fontWeight: FontWeight.w600, color: selected ? p.ground : p.ink),
+                child: Text(label),
               ),
             ),
           ),
+        ),
+        ),
         ),
       ),
     );
@@ -190,14 +204,18 @@ class EpIconButton extends StatelessWidget {
       enabled: onPressed != null,
       onTap: onPressed,
       excludeSemantics: true,
-      child: IconButton(
-      tooltip: label,
-      onPressed: onPressed,
-      style: IconButton.styleFrom(
-        backgroundColor: filled ? p.surface : null,
-        minimumSize: const Size(EpSize.touch, EpSize.touch),
-      ),
-      icon: Icon(icon, color: color ?? p.ink, size: 23),
+      child: Pressable(
+        scale: 0.88,
+        enabled: onPressed != null,
+        child: IconButton(
+        tooltip: label,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          backgroundColor: filled ? p.surface : null,
+          minimumSize: const Size(EpSize.touch, EpSize.touch),
+        ),
+        icon: Icon(icon, color: color ?? p.ink, size: 23),
+        ),
       ),
     );
   }
@@ -331,10 +349,110 @@ class EpError extends StatelessWidget {
       );
 }
 
+OverlayEntry? _toast;
+
+/// A short message in a pill near the bottom of the screen: it pops in,
+/// stays a moment and fades away. A new one replaces the one before.
 void showToast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  final old = _toast;
+  if (old != null && old.mounted) old.remove();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (context) => _Toast(
+      message: message,
+      onDone: () {
+        if (_toast == entry) _toast = null;
+        if (entry.mounted) entry.remove();
+      },
+    ),
+  );
+  _toast = entry;
+  overlay.insert(entry);
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast({required this.message, required this.onDone});
+  final String message;
+  final VoidCallback onDone;
+
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  // In (0.3 s), a moment to read (2.4 s), out (0.23 s).
+  static const _ms = 2930.0;
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 2930));
+
+  @override
+  void initState() {
+    super.initState();
+    _c.forward().whenCompleteOrCancel(() {
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    final mq = MediaQuery.of(context);
+    return Positioned(
+      left: EpSpace.xxl,
+      right: EpSpace.xxl,
+      bottom: math.max(mq.viewInsets.bottom, mq.padding.bottom) + 110,
+      child: IgnorePointer(
+        child: Center(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, child) {
+              final t = _c.value * _ms;
+              var o = 1.0;
+              var dy = 0.0;
+              var sc = 1.0;
+              if (t < 300) {
+                final u = EpCurves.ease.transform(t / 300);
+                o = u;
+                dy = 10 * (1 - u);
+                sc = 0.96 + 0.04 * u;
+              } else if (t > 2700) {
+                final u = Curves.easeIn.transform(((t - 2700) / 230).clamp(0.0, 1.0));
+                o = 1 - u;
+                dy = 6 * u;
+              }
+              return Opacity(
+                opacity: o.clamp(0.0, 1.0),
+                child: Transform.translate(offset: Offset(0, dy), child: Transform.scale(scale: sc, child: child)),
+              );
+            },
+            child: Semantics(
+              liveRegion: true,
+              child: Material(
+                color: p.ink,
+                shape: const StadiumBorder(),
+                elevation: 0,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  child: Text(
+                    widget.message,
+                    textAlign: TextAlign.center,
+                    style: EpType.subhead.copyWith(color: p.ground, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Short relative time for lists: 9:41, Yesterday, Mon, 12/3.

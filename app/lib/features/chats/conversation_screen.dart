@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -19,12 +20,15 @@ import '../../core/permissions.dart';
 import '../../core/repository.dart';
 import '../../core/sticker_pack.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/sheet.dart';
+import '../../design/wallpaper.dart';
 import '../../design/widgets.dart';
 import '../stickers/sticker_art.dart';
 import '../stickers/sticker_panel.dart';
 import 'media_widgets.dart';
+import 'swipe_reply.dart';
 
 enum _Tick { pending, sent, delivered, read, failed }
 
@@ -57,6 +61,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
 
   /// The sticker tray is open in place of the keyboard.
   bool _stickers = false;
+
+  /// The attach menu is open (its + turns into a ×).
+  bool _attachOpen = false;
+
+  /// How far the messages have scrolled from the oldest one, 0 to 1: they
+  /// fade out under the header once there is something under it.
+  final ValueNotifier<double> _underHeader = ValueNotifier(0);
   StreamSubscription<RealtimeEvent>? _sub;
 
   // Attachments: saving progress per message, and what to retry if saving fails.
@@ -94,6 +105,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
     _text.dispose();
     _textFocus.dispose();
     _scroll.dispose();
+    _underHeader.dispose();
     _voice.dispose();
     final rec = _rec;
     if (rec != null) unawaited(rec.cancel());
@@ -434,8 +446,11 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     final box = _attachKey.currentContext?.findRenderObject() as RenderBox?;
     final anchor = box == null ? Rect.fromLTWH(10, MediaQuery.sizeOf(context).height - 80, 40, 40) : box.localToGlobal(Offset.zero) & box.size;
+    setState(() => _attachOpen = true);
     final choice = await showAttachMenu(context, anchor: anchor);
-    if (!mounted || choice == null) return;
+    if (!mounted) return;
+    setState(() => _attachOpen = false);
+    if (choice == null) return;
     try {
       switch (choice) {
         case 'photo':
@@ -1018,6 +1033,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       status = peer == null ? '' : '@${peer.account.username}';
     }
 
+    final wall = _app.wallpaper.on;
     final visible = _messages.where((m) => m.isVisible).toList()..sort((a, b) => a.seq.compareTo(b.seq));
     final lastMine = visible.lastIndexWhere((m) => m.senderId == _myId);
     final entries = <Widget>[];
@@ -1026,7 +1042,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
       final prev = i > 0 ? visible[i - 1] : null;
       final next = i + 1 < visible.length ? visible[i + 1] : null;
       if (prev == null || !_sameDay(prev.createdAt, m.createdAt)) {
-        entries.add(_DaySeparator(dayLabel(m.createdAt), key: ValueKey('day-${m.createdAt.year}-${m.createdAt.month}-${m.createdAt.day}')));
+        entries.add(_DaySeparator(dayLabel(m.createdAt), pill: wall, key: ValueKey('day-${m.createdAt.year}-${m.createdAt.month}-${m.createdAt.day}')));
       }
       final mine = m.senderId == _myId;
       final firstInGroup = prev == null || prev.senderId != m.senderId || !_sameDay(prev.createdAt, m.createdAt);
@@ -1045,6 +1061,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         senderName: senderName,
         caption: i == lastMine && tick != null ? _caption(tick) : null,
         onLongPress: () => _messageActions(m),
+        onReply: !c.isRequest && !m.deleted && m.body.kind != 'unreadable' && m.sendState == SendState.sent ? () => _replyBySwipe(m) : null,
         onRetry: () => _retry(m),
         onOpen: () => _open(m),
         media: _media,
@@ -1055,17 +1072,30 @@ class _ConversationScreenState extends State<ConversationScreen> {
     }
     if (_typingFrom != null) entries.add(const _TypingBubble(key: ValueKey('typing')));
 
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return PopScope(
       canPop: !_stickers,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _stickers) setState(() => _stickers = false);
       },
-      child: Scaffold(
+      // The wallpaper, when there is one, behind everything: the header is
+      // see-through and the message box lets it show through, blurred.
+      child: Stack(
+        children: [
+          const Positioned.fill(child: ChatWallpaper()),
+          Scaffold(
+      backgroundColor: wall ? const Color(0x00000000) : null,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
         toolbarHeight: 74,
         centerTitle: true,
-        backgroundColor: p.bar,
-        shape: Border(bottom: BorderSide(color: p.hairline)),
+        // No bar: the messages fade out under the header instead.
+        backgroundColor: const Color(0x00000000),
+        surfaceTintColor: const Color(0x00000000),
+        shadowColor: const Color(0x00000000),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        systemOverlayStyle: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
         leading: IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22), onPressed: () => context.pop()),
         title: InkWell(
           borderRadius: BorderRadius.circular(EpRadius.medium),
@@ -1095,13 +1125,27 @@ class _ConversationScreenState extends State<ConversationScreen> {
         ],
       ),
       // The sticker tray takes the keyboard's place, never more than half the screen.
-      body: LayoutBuilder(builder: (context, box) => Column(
+      body: LayoutBuilder(builder: (context, box) {
+        // Under the header (the body runs behind it).
+        final header = MediaQuery.paddingOf(context).top;
+        return Column(
         children: [
           Expanded(
-            child: ListView.builder(
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (n) => _scrolledUnder(n.metrics, n.depth),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) => _scrolledUnder(n.metrics, n.depth),
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _underHeader,
+                  builder: (context, under, child) => ShaderMask(
+                    blendMode: BlendMode.dstIn,
+                    shaderCallback: (r) => fadeEdges(r, topFrom: (header - 6) * under, top: 32 * under),
+                    child: child,
+                  ),
+                  child: ListView.builder(
               controller: _scroll,
               reverse: true,
-              padding: const EdgeInsets.fromLTRB(EpSpace.m, EpSpace.m, EpSpace.m, EpSpace.s),
+              padding: EdgeInsets.fromLTRB(EpSpace.m, EpSpace.m + header, EpSpace.m, EpSpace.s),
               itemCount: entries.length + 1,
               // Bubbles keep their state when messages are added below them.
               findChildIndexCallback: (key) {
@@ -1123,6 +1167,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 }
                 return entries[entries.length - 1 - i];
               },
+                  ),
+                ),
+              ),
             ),
           ),
           if (c.isRequest)
@@ -1137,6 +1184,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
               onSend: _send,
               onAttach: _attach,
               attachKey: _attachKey,
+              attachOpen: _attachOpen,
+              frosted: wall,
               recording: _rec,
               onRecord: _media == null ? null : _startRecording,
               onStopRecording: (send) => _stopRecording(send: send),
@@ -1158,9 +1207,30 @@ class _ConversationScreenState extends State<ConversationScreen> {
               ),
             ),
         ],
-      )),
+      );
+      }),
+          ),
+        ],
       ),
     );
+  }
+
+  /// The reversed list: the oldest messages are at its far end, under the header.
+  bool _scrolledUnder(ScrollMetrics m, int depth) {
+    if (depth != 0 || m.axis != Axis.vertical) return false;
+    final v = ((m.maxScrollExtent - m.pixels) / 44).clamp(0.0, 1.0);
+    if ((v - _underHeader.value).abs() > 0.001 || (v == 0 && _underHeader.value != 0) || (v == 1 && _underHeader.value != 1)) {
+      _underHeader.value = v;
+    }
+    return false;
+  }
+
+  void _replyBySwipe(ChatMessage m) {
+    setState(() {
+      _replyTo = m;
+      _stickers = false;
+    });
+    _textFocus.requestFocus();
   }
 
   String? _caption(_Tick t) => switch (t) {
@@ -1174,14 +1244,28 @@ class _ConversationScreenState extends State<ConversationScreen> {
 }
 
 class _DaySeparator extends StatelessWidget {
-  const _DaySeparator(this.label, {super.key});
+  const _DaySeparator(this.label, {super.key, this.pill = false});
   final String label;
 
+  /// Over a wallpaper, the day sits on a small pill so that it reads.
+  final bool pill;
+
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: EpSpace.m),
-        child: Center(child: Text(label, style: EpType.caption.copyWith(color: EpPalette.of(context).secondary, fontWeight: FontWeight.w600))),
-      );
+  Widget build(BuildContext context) {
+    final p = EpPalette.of(context);
+    final text = Text(label, style: EpType.caption.copyWith(color: pill ? p.ink : p.secondary, fontWeight: FontWeight.w600));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: EpSpace.m),
+      child: Center(
+        child: pill
+            ? DecoratedBox(
+                decoration: BoxDecoration(color: p.surface.withValues(alpha: 0.78), borderRadius: BorderRadius.circular(EpRadius.pill)),
+                child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3), child: text),
+              )
+            : text,
+      ),
+    );
+  }
 }
 
 class _Bubble extends StatelessWidget {
@@ -1199,6 +1283,7 @@ class _Bubble extends StatelessWidget {
     required this.fetch,
     required this.progress,
     required this.voice,
+    this.onReply,
     this.senderName,
     this.caption,
   });
@@ -1211,6 +1296,9 @@ class _Bubble extends StatelessWidget {
   final String? senderName;
   final String? caption;
   final VoidCallback onLongPress;
+
+  /// Swiping the message to the right replies to it (null: it can't be replied to).
+  final VoidCallback? onReply;
   final VoidCallback onRetry;
   final VoidCallback onOpen;
   final MediaStore? media;
@@ -1351,7 +1439,10 @@ class _Bubble extends StatelessWidget {
               padding: const EdgeInsets.only(left: 12, bottom: 3),
               child: Text(senderName!, style: EpType.caption.copyWith(color: p.secondary)),
             ),
-          Semantics(
+          SwipeToReply(
+            enabled: onReply != null,
+            onReply: () => onReply?.call(),
+            child: Semantics(
             label: '$who $said, ${clockTime(message.createdAt)}',
             child: GestureDetector(
               onLongPress: onLongPress,
@@ -1371,6 +1462,7 @@ class _Bubble extends StatelessWidget {
                 child: bubble,
               ),
             ),
+          ),
           ),
           if (tick == _Tick.failed)
             Padding(
@@ -2103,6 +2195,8 @@ class _Composer extends StatelessWidget {
     required this.onAttach,
     required this.attachKey,
     required this.recording,
+    this.attachOpen = false,
+    this.frosted = false,
     required this.onRecord,
     required this.onStopRecording,
     required this.focusNode,
@@ -2118,6 +2212,12 @@ class _Composer extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onAttach;
   final GlobalKey attachKey;
+
+  /// The attach menu is open: the + turns into a ×.
+  final bool attachOpen;
+
+  /// Over a wallpaper: see-through and blurred instead of solid.
+  final bool frosted;
   final _Recording? recording;
   final VoidCallback? onRecord;
   final void Function(bool send) onStopRecording;
@@ -2130,8 +2230,14 @@ class _Composer extends StatelessWidget {
     final p = EpPalette.of(context);
     final hasText = controller.text.trim().isNotEmpty;
     final rec = recording;
-    return Container(
-      decoration: BoxDecoration(color: p.bar, border: Border(top: BorderSide(color: p.hairline))),
+    // No line above it: it is the screen's own background (or, over a
+    // wallpaper, a blur of it).
+    return ClipRect(
+      child: BackdropFilter(
+        enabled: frosted,
+        filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        child: Container(
+      color: frosted ? p.bar.withValues(alpha: 0.62) : p.ground,
       padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2177,7 +2283,12 @@ class _Composer extends StatelessWidget {
                             height: 38,
                             margin: const EdgeInsets.only(bottom: 3),
                             decoration: BoxDecoration(color: p.raised, shape: BoxShape.circle),
-                            child: Icon(Icons.add_rounded, color: p.ink, size: 22),
+                            child: AnimatedRotation(
+                              turns: attachOpen ? 0.125 : 0,
+                              duration: const Duration(milliseconds: 340),
+                              curve: const Cubic(0.3, 1.4, 0.5, 1),
+                              child: Icon(Icons.add_rounded, color: p.ink, size: 22),
+                            ),
                           ),
                         ),
                       ),
@@ -2275,6 +2386,8 @@ class _Composer extends StatelessWidget {
                   ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

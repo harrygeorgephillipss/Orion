@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
 
@@ -22,15 +23,17 @@ class _CirclesScreenState extends State<CirclesScreen> {
     final p = EpPalette.of(context);
     final repo = AppScope.of(context).repo;
     return Scaffold(
+      backgroundColor: const Color(0x00000000),
       body: SafeArea(
         bottom: false,
-        child: ListView(
+        child: EpTabBody(
+          child: ListView(
           padding: const EdgeInsets.only(bottom: 120),
           children: [
-            Padding(
+            EpLargeTitle(
+              'Circles',
               padding: const EdgeInsets.fromLTRB(EpSpace.xl, EpSpace.l, EpSpace.s, EpSpace.s),
-              child: Row(children: [
-                Expanded(child: Text('Circles', style: EpType.largeTitle.copyWith(color: p.ink))),
+              actions: [
                 EpIconButton(
                   icon: Icons.add_circle_outline_rounded,
                   label: 'New Circle',
@@ -39,7 +42,7 @@ class _CirclesScreenState extends State<CirclesScreen> {
                     setState(() => _key = UniqueKey());
                   },
                 ),
-              ]),
+              ],
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: EpSpace.xl),
@@ -68,6 +71,7 @@ class _CirclesScreenState extends State<CirclesScreen> {
                   : Column(children: [for (final c in circles) CircleTile(circle: c, onReturn: () => setState(() => _key = UniqueKey()))]),
             ),
           ],
+          ),
         ),
       ),
     );

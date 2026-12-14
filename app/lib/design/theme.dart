@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'page_transitions.dart';
 import 'tokens.dart';
 
 abstract final class EpTheme {
@@ -128,9 +129,11 @@ abstract final class EpTheme {
         elevation: 4,
         shape: const CircleBorder(),
       ),
+      // Slide over with the screen behind easing aside and dimming; a swipe
+      // to the right from anywhere goes back (lib/design/page_transitions.dart).
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.android: EpPageTransitionsBuilder(),
+        TargetPlatform.iOS: EpPageTransitionsBuilder(),
       }),
     );
   }

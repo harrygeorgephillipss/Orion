@@ -315,6 +315,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const [('dark', 'Dark'), ('light', 'Light'), ('system', 'Match my phone')],
             (v) => state.setThemeMode(switch (v) { 'light' => ThemeMode.light, 'system' => ThemeMode.system, _ => ThemeMode.dark }),
           ),
+          ListenableBuilder(
+            listenable: state.wallpaper,
+            builder: (context, _) => ListTile(
+              leading: const Icon(Icons.wallpaper_outlined),
+              title: const Text('Chat wallpaper'),
+              subtitle: Text(state.wallpaper.name, style: EpType.footnote.copyWith(color: p.secondary)),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push('/settings/wallpaper'),
+            ),
+          ),
           ListTile(
             leading: const Icon(Icons.auto_awesome_outlined),
             title: const Text('Play the intro again'),

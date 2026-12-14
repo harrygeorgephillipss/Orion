@@ -104,4 +104,16 @@ class MemorySession extends SessionStore {
       values['capture'] = value;
     }
   }
+
+  @override
+  Future<String?> wallpaper() async => values['wallpaper'];
+
+  @override
+  Future<void> setWallpaper(String? value) async {
+    if (value == null) {
+      values.remove('wallpaper');
+    } else {
+      values['wallpaper'] = value;
+    }
+  }
 }

@@ -16,6 +16,7 @@ class SessionStore {
   static const _capture = 'episto.pendingCapture';
   static const _lock = 'episto.lock';
   static const _notified = 'episto.notifiedSeq';
+  static const _wallpaper = 'episto.wallpaper';
 
   Future<String?> token() => _read(_token);
   Future<String?> deviceId() => _read(_device);
@@ -74,6 +75,10 @@ class SessionStore {
       // Only a convenience: losing it loses nothing else.
     }
   }
+
+  /// The chat wallpaper's settings (which one, dim, soft focus, the photo's path).
+  Future<String?> wallpaper() => _read(_wallpaper);
+  Future<void> setWallpaper(String? value) => value == null ? _s.delete(key: _wallpaper) : _s.write(key: _wallpaper, value: value);
 
   Future<void> setLockSettings(String? value) => value == null ? _s.delete(key: _lock) : _s.write(key: _lock, value: value);
 

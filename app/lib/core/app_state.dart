@@ -19,6 +19,7 @@ import 'notifier.dart';
 import 'passkey_service.dart';
 import 'repository.dart';
 import 'session_store.dart';
+import 'wallpaper.dart';
 
 enum AuthStatus { unknown, unreachable, signedOut, recovery, signedIn }
 
@@ -71,6 +72,9 @@ class AppState extends ChangeNotifier {
   Me? me;
   String server = AppConfig.defaultServerUrl;
   ThemeMode themeMode = ThemeMode.dark;
+
+  /// The chat wallpaper (this phone only).
+  final WallpaperSettings wallpaper = WallpaperSettings();
   String? problem;
   StreamSubscription<dynamic>? _eventsSub;
 
@@ -90,6 +94,7 @@ class AppState extends ChangeNotifier {
     server = (await store.server()) ?? AppConfig.defaultServerUrl;
     final theme = await store.theme();
     themeMode = switch (theme) { 'light' => ThemeMode.light, 'system' => ThemeMode.system, _ => ThemeMode.dark };
+    await wallpaper.load(store);
     previews = await store.previews();
     Notifier.instance.onOpen = (id) => openRequest.value = id;
     await Notifier.instance.init();

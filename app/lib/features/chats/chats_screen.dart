@@ -7,6 +7,7 @@ import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/widgets.dart';
 import '../notes/notes.dart';
@@ -120,34 +121,39 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final state = AppScope.of(context);
     final myId = state.repo.myId;
     final visible = _loading ? const <Conversation>[] : _visible;
+    // See-through: the sections' background, and the chat wallpaper when
+    // there is one, are drawn behind all five.
     return Scaffold(
+      backgroundColor: const Color(0x00000000),
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
+        child: EpTabBody(
+          child: RefreshIndicator(
           onRefresh: _load,
           child: CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(EpSpace.xl, EpSpace.l, EpSpace.s, EpSpace.xs),
-                  child: Row(children: [
-                    Expanded(child: Text('Chats', style: EpType.largeTitle.copyWith(color: p.ink))),
-                    _LinkDot(state: state),
-                    EpIconButton(icon: Icons.call_outlined, label: 'Calls', onPressed: () => context.push('/calls')),
-                    EpIconButton(icon: Icons.edit_outlined, label: 'New message', onPressed: () => context.push('/new-chat')),
-                  ]),
-                ),
+                child: EpLargeTitle('Chats', actions: [
+                  _LinkDot(state: state),
+                  EpIconButton(icon: Icons.call_outlined, label: 'Calls', onPressed: () => context.push('/calls')),
+                  EpIconButton(icon: Icons.edit_outlined, label: 'New message', onPressed: () => context.push('/new-chat')),
+                ]),
               ),
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(EpSpace.l, EpSpace.xs, EpSpace.l, EpSpace.m),
-                  child: TextField(
-                    onChanged: (v) => setState(() => _query = v.trim()),
-                    decoration: InputDecoration(
-                      hintText: 'Search',
-                      prefixIcon: Icon(Icons.search_rounded, color: p.secondary),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                  child: ListenableBuilder(
+                    listenable: state.wallpaper,
+                    builder: (context, _) => TextField(
+                      onChanged: (v) => setState(() => _query = v.trim()),
+                      decoration: InputDecoration(
+                        hintText: 'Search',
+                        prefixIcon: Icon(Icons.search_rounded, color: p.secondary),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                        // Over a wallpaper, the box lets it show through a little.
+                        fillColor: state.wallpaper.on ? p.surface.withValues(alpha: 0.7) : null,
+                      ),
                     ),
                   ),
                 ),
@@ -156,16 +162,18 @@ class _ChatsScreenState extends State<ChatsScreen> {
               SliverToBoxAdapter(
                 child: SizedBox(
                   height: 48,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: EpSpace.l, vertical: 6),
-                    children: [
-                      for (final (id, label) in [('all', 'All'), ('unread', 'Unread'), ('groups', 'Groups'), ('requests', _requests.isEmpty ? 'Requests' : 'Requests ${_requests.length}')])
-                        Padding(
-                          padding: const EdgeInsets.only(right: EpSpace.s),
-                          child: EpChip(label: label, selected: _filter == id, onTap: () => setState(() => _filter = id)),
-                        ),
-                    ],
+                  child: EdgeFade(
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: EpSpace.l, vertical: 6),
+                      children: [
+                        for (final (id, label) in [('all', 'All'), ('unread', 'Unread'), ('groups', 'Groups'), ('requests', _requests.isEmpty ? 'Requests' : 'Requests ${_requests.length}')])
+                          Padding(
+                            padding: const EdgeInsets.only(right: EpSpace.s),
+                            child: EpChip(label: label, selected: _filter == id, onTap: () => setState(() => _filter = id)),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -200,6 +208,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               const SliverToBoxAdapter(child: SizedBox(height: 120)),
             ],
           ),
+        ),
         ),
       ),
     );

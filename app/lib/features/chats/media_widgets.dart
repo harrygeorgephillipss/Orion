@@ -88,6 +88,11 @@ class _AttachMenu extends StatelessWidget {
             },
             // As wide as its widest row: the menu has no width of its own.
             child: IntrinsicWidth(
+              child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: const [BoxShadow(color: Color(0x4D000000), blurRadius: 44, offset: Offset(0, 14))],
+              ),
               child: Material(
               color: p.raised,
               borderRadius: BorderRadius.circular(18),
@@ -129,6 +134,7 @@ class _AttachMenu extends StatelessWidget {
                   ],
                 ),
               ),
+            ),
             ),
             ),
           ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../design/async_view.dart';
+import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../design/sheet.dart';
 import '../../design/widgets.dart';
@@ -23,7 +24,8 @@ class NotesTray extends StatelessWidget {
     final others = notes.where((n) => !n.isMe).toList();
     return SizedBox(
       height: 132,
-      child: ListView(
+      child: EdgeFade(
+        child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: EpSpace.l),
         children: [
@@ -48,6 +50,7 @@ class NotesTray extends StatelessWidget {
               onTap: () => _showNote(context, n),
             ),
         ],
+        ),
       ),
     );
   }

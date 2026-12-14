@@ -19,12 +19,16 @@ import '../features/settings/app_lock_screen.dart';
 import '../features/settings/permissions_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/settings/storage_screen.dart';
+import '../features/settings/wallpaper_screen.dart';
 import '../features/stories/create_story_screen.dart';
 import '../features/stories/stories_screen.dart';
 import '../features/stories/story_viewer.dart';
+import '../design/wallpaper.dart';
 import 'shell.dart';
+import 'swipe_tabs.dart';
 
 GoRouter buildRouter(AppState state) {
+  final marks = TabMarks();
   return GoRouter(
     initialLocation: '/chats',
     refreshListenable: state,
@@ -67,24 +71,37 @@ GoRouter buildRouter(AppState state) {
         ),
       ),
       GoRoute(path: '/recovery-codes', builder: (c, s) => const RecoveryCodesScreen()),
-      StatefulShellRoute.indexedStack(
-        builder: (context, routerState, shell) => HomeShell(shell: shell),
+      // The five sections side by side (swipe between them). Each is built
+      // ahead, so the one a swipe reveals is already there.
+      StatefulShellRoute(
+        builder: (context, routerState, shell) => HomeShell(shell: shell, marks: marks),
+        navigatorContainerBuilder: (context, shell, children) =>
+            SwipeTabs(shell: shell, marks: marks, backdrop: const ChatWallpaper(), children: children),
         branches: [
-          StatefulShellBranch(routes: [GoRoute(path: '/chats', builder: (c, s) => const ChatsScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/stories', builder: (c, s) => const StoriesScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/discover', builder: (c, s) => const DiscoverScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/circles', builder: (c, s) => const CirclesScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/profile', builder: (c, s) => const ProfileScreen())]),
+          StatefulShellBranch(preload: true, routes: [GoRoute(path: '/chats', builder: (c, s) => const ChatsScreen())]),
+          StatefulShellBranch(preload: true, routes: [GoRoute(path: '/stories', builder: (c, s) => const StoriesScreen())]),
+          StatefulShellBranch(preload: true, routes: [GoRoute(path: '/discover', builder: (c, s) => const DiscoverScreen())]),
+          StatefulShellBranch(preload: true, routes: [GoRoute(path: '/circles', builder: (c, s) => const CirclesScreen())]),
+          StatefulShellBranch(preload: true, routes: [GoRoute(path: '/profile', builder: (c, s) => const ProfileScreen())]),
         ],
       ),
       GoRoute(path: '/chat/:id', builder: (c, s) => ConversationScreen(conversationId: s.pathParameters['id']!)),
       GoRoute(path: '/new-chat', builder: (c, s) => const NewChatScreen()),
       GoRoute(
         path: '/story-view/:index',
+        // See-through, so a Story pulled down shows the screen it came from.
         pageBuilder: (c, s) => CustomTransitionPage<void>(
           key: s.pageKey,
-          opaque: true,
-          transitionsBuilder: (context, animation, secondary, child) => FadeTransition(opacity: animation, child: child),
+          opaque: false,
+          transitionDuration: const Duration(milliseconds: 320),
+          reverseTransitionDuration: const Duration(milliseconds: 260),
+          transitionsBuilder: (context, animation, secondary, child) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.94, end: 1).animate(CurvedAnimation(parent: animation, curve: const Cubic(0.32, 0.72, 0, 1))),
+              child: child,
+            ),
+          ),
           child: StoryViewerScreen(
             groups: s.extra is List<StoryGroup> ? s.extra! as List<StoryGroup> : null,
             startIndex: int.tryParse(s.pathParameters['index'] ?? '') ?? 0,
@@ -101,6 +118,7 @@ GoRouter buildRouter(AppState state) {
       GoRoute(path: '/settings/permissions', builder: (c, s) => const PermissionsScreen()),
       GoRoute(path: '/settings/lock', builder: (c, s) => const AppLockScreen()),
       GoRoute(path: '/settings/storage', builder: (c, s) => const StorageScreen()),
+      GoRoute(path: '/settings/wallpaper', builder: (c, s) => const WallpaperScreen()),
       GoRoute(path: '/edit-profile', builder: (c, s) => const EditProfileScreen()),
       GoRoute(path: '/calls', builder: (c, s) => const CallsScreen()),
     ],

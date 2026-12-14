@@ -13,6 +13,8 @@ Future<T?> showEpSheet<T>({required BuildContext context, required WidgetBuilder
     // Over the whole app: a sheet opened inside a tab would otherwise sit
     // under the tab bar and the + button.
     useRootNavigator: true,
+    // A calmer slide than the default; drag it down to close.
+    sheetAnimationStyle: const AnimationStyle(duration: Duration(milliseconds: 380), reverseDuration: Duration(milliseconds: 240)),
     builder: (sheetContext) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheetContext).bottom),
       child: SafeArea(
