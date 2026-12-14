@@ -32,7 +32,7 @@ class _RecoveryCodesScreenState extends State<RecoveryCodesScreen> {
             Text('Save your recovery codes', style: EpType.title.copyWith(color: p.ink)),
             const SizedBox(height: EpSpace.m),
             Text(
-              'If you lose every device with your passkey, one of these codes gets you back in. '
+              'If you lose this phone (or every device with your passkey), one of these codes gets you back in. '
               'Each works once. Keep them somewhere safe and private — this is the only time they are shown.',
               style: EpType.callout.copyWith(color: p.secondary),
             ),

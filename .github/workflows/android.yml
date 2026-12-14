@@ -3,9 +3,9 @@ name: EPISTO · Android APK
 on:
   push:
     branches: [episto]
-    paths: ['app/**', '.github/workflows/android.yml']
+    paths: ['app/**', 'server/src/**', 'server/wrangler.jsonc', '.github/workflows/android.yml']
   pull_request:
-    paths: ['app/**']
+    paths: ['app/**', 'server/src/**']
   workflow_dispatch:
     inputs:
       server_url:
@@ -176,6 +176,23 @@ jobs:
           pkill -f GradleDaemon || true
           free -m
 
+      # A real EPISTO server for the integration tests: the Cloudflare build
+      # of server/ in workerd, Cloudflare's runtime, on this machine. The
+      # emulator reaches it as 10.0.2.2:8787 (debug builds may use plain HTTP
+      # to that address only; see tool/configure_native.py).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Start a local EPISTO server (Cloudflare Worker)
+        working-directory: server
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          npm install --no-audit --no-fund
+          nohup npx wrangler dev --port 8787 --ip 127.0.0.1 --log-level warn > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:8787/healthz && break; sleep 2; done
+          curl -sf http://127.0.0.1:8787/healthz > /dev/null || { cat /tmp/wrangler.log; exit 1; }
+
       - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -205,8 +222,12 @@ jobs:
             adb uninstall app.episto || true
             free -m; ps -eo rss,comm --sort=-rss | head -6
             nohup bash tool/grant_loop.sh > /dev/null 2>&1 &
-            flutter test integration_test --reporter expanded
+            flutter test integration_test --reporter expanded --dart-define=EPISTO_SERVER_TESTS=true
             test "$(cat e2e-status.txt)" = "0" || (echo "::error::The release APK end-to-end check failed (see EPISTO-SHOT screenshots and E2E-FAIL lines above)." && exit 1)
+
+      - name: Local server log
+        if: always()
+        run: tail -n 200 /tmp/wrangler.log || true
 
       - uses: actions/upload-artifact@v4
         if: always()

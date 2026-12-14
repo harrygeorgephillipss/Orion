@@ -128,8 +128,43 @@ def patch_gradle_properties(path: pathlib.Path) -> None:
     log("gradle.properties: 3 GB heap, no daemon, Kotlin compiled in-process")
 
 
+DEBUG_NETWORK = """<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only (on-device tests in CI): plain HTTP to an EPISTO server
+     on the machine running the emulator (10.0.2.2). Release builds keep
+     Android's default: HTTPS only. Written by tool/configure_native.py. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">10.0.2.2</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
+"""
+
+
+def patch_debug_network(app: pathlib.Path) -> None:
+    """Lets debug builds reach a local test server over plain HTTP."""
+    xml = app / "src/debug/res/xml/network_security_config.xml"
+    xml.parent.mkdir(parents=True, exist_ok=True)
+    xml.write_text(DEBUG_NETWORK)
+    manifest = app / "src/debug/AndroidManifest.xml"
+    if not manifest.exists():
+        manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n</manifest>\n')
+    m = manifest.read_text()
+    if "networkSecurityConfig" not in m:
+        m = m.replace("</manifest>", '    <application android:networkSecurityConfig="@xml/network_security_config" />\n</manifest>')
+        manifest.write_text(m)
+    if 'android:networkSecurityConfig="@xml/network_security_config"' not in manifest.read_text():
+        fail("could not add the debug network security config")
+    main_manifest = (app / "src/main/AndroidManifest.xml").read_text()
+    if "networkSecurityConfig" in main_manifest or "usesCleartextTraffic" in main_manifest:
+        fail("the main (release) manifest must not change the network security settings")
+    log("debug builds: plain HTTP allowed to 10.0.2.2 / localhost only (release: HTTPS only)")
+
+
 def main() -> None:
     patch_gradle_properties(ROOT / "android" / "gradle.properties")
+    patch_debug_network(APP)
     kts = APP / "build.gradle.kts"
     groovy = APP / "build.gradle"
     if kts.exists():
