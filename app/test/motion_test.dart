@@ -44,23 +44,26 @@ Future<void> swipe(WidgetTester tester, Offset from, double dx) async {
 void main() {
   testWidgets('a sideways swipe moves between sections, and back', (tester) async {
     await startOnPhone(tester);
-    expect(find.text('Meera Pillai'), findsOneWidget);
+    // (Meera is on both screens: a chat in Chats, a Story in Stories.)
+    expect(find.text('Night Readers'), findsOneWidget);
     expect(find.text('Add to your Story'), findsNothing);
 
     // Left, from the list of chats (not the Notes or the filters, which
     // scroll sideways themselves): Stories.
-    final row = tester.getCenter(find.text('Meera Pillai'));
+    final row = tester.getCenter(find.text('Night Readers'));
     await swipe(tester, Offset(300, row.dy), -240);
-    expect(find.text('Meera Pillai'), findsNothing);
+    expect(find.text('Night Readers'), findsNothing);
     expect(find.text('Add to your Story'), findsOneWidget);
 
     // Right: Chats again.
     await swipe(tester, const Offset(60, 520), 240);
-    expect(find.text('Meera Pillai'), findsOneWidget);
+    expect(find.text('Night Readers'), findsOneWidget);
+    expect(find.text('Add to your Story'), findsNothing);
 
     // A short, slow drag is not enough: it springs back.
     await swipe(tester, Offset(300, row.dy), -30);
-    expect(find.text('Meera Pillai'), findsOneWidget);
+    expect(find.text('Night Readers'), findsOneWidget);
+    expect(find.text('Add to your Story'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -84,9 +87,10 @@ void main() {
     expect(find.text('Sending the photos tonight.'), findsOneWidget);
 
     // From the header (no message there to reply to).
+    expect(find.byTooltip('Video call'), findsOneWidget);
     final header = tester.getCenter(find.text('Meera Pillai').last);
     await swipe(tester, Offset(header.dx - 60, header.dy), 260);
-    expect(find.text('Sending the photos tonight.'), findsNothing);
+    expect(find.byTooltip('Video call'), findsNothing);
     expect(find.text('Night Readers'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
@@ -132,7 +136,7 @@ void main() {
     await startOnPhone(tester);
     await tester.tap(find.text('Stories').last);
     await settle(tester);
-    await tester.tap(find.text('Library, hour six. Send snacks.'));
+    await tester.tap(find.text('Library, hour six. Send snacks.'), warnIfMissed: false);
     await settle(tester, 10);
     expect(find.byTooltip('Close'), findsOneWidget);
 
