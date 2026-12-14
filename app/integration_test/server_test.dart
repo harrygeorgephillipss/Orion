@@ -68,7 +68,27 @@ Future<void> until(WidgetTester tester, String what, bool Function() ok, {Durati
   await settle(tester, const Duration(milliseconds: 300));
 }
 
+/// Scrolls the screen's list down until [finder] has something, when it
+/// isn't built yet because it is further down (small screens, keyboard up).
+Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+  final lists = find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down);
+  if (finder.evaluate().isNotEmpty || lists.evaluate().isEmpty) return;
+  try {
+    await tester.scrollUntilVisible(finder, 240, scrollable: lists.first, maxScrolls: 40);
+  } catch (_) {
+    // Not in this list: the caller's wait reports it.
+  }
+}
+
 Future<void> tapText(WidgetTester tester, String text) async {
+  // The keyboard hides the lower half of a small screen.
+  FocusManager.instance.primaryFocus?.unfocus();
+  final end = DateTime.now().add(const Duration(seconds: 4));
+  while (find.text(text).evaluate().isEmpty && DateTime.now().isBefore(end)) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  await scrollTo(tester, find.text(text));
   await until(tester, text, () => find.text(text).evaluate().isNotEmpty);
   await tester.ensureVisible(find.text(text).first);
   await settle(tester, const Duration(milliseconds: 300));

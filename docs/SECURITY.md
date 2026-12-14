@@ -6,18 +6,22 @@ When the two differ, the difference is stated.
 
 ## The short version
 
-- **Messages are not end-to-end encrypted in this build.** The app sends them
-  in a labelled development format (`dev-plain-v0`): base64-encoded JSON that
-  anyone with access to the server's database can read. Every chat in the app
-  says "Not end-to-end encrypted yet (development build)". Do not use this
-  build for anything private.
+- **Messages and attachments are not end-to-end encrypted in this build.**
+  They travel over HTTPS, but the app sends them in a labelled development
+  format (`dev-plain-v0`): base64-encoded JSON, and attachments as plain
+  files, that whoever runs the server (and the hosting provider) can read.
+  Every chat in the app says "Not end-to-end encrypted yet", with the details
+  a tap away. Don't use it for anything you wouldn't want the server's owner
+  to see.
 - The server side of end-to-end encryption (MLS, RFC 9420) is built and
   tested. The app's MLS client is the next milestone ([ROADMAP](ROADMAP.md)).
 - Calls, when configured, are encrypted in transit to the LiveKit media
   server, which can access the audio and video. They are not end-to-end
   encrypted and are never described that way.
 - There are no phone numbers and no passwords. Accounts are protected by
-  passkeys, which can't be phished or reused on another site.
+  passkeys, which can't be phished or reused on another site; phones that
+  can't make a passkey use a device key (a random secret kept in the phone's
+  secure storage) instead. Recovery codes cover a lost phone.
 
 ## Threat model
 
@@ -38,7 +42,7 @@ When the two differ, the difference is stated.
 | **Network attacker** (public Wi-Fi, ISP) | HTTPS/WSS only — the app refuses `http://` servers except local development addresses. WebSocket tokens are sent in the first frame, not the URL, so they don't end up in proxy logs. | Certificate pinning is not used. |
 | **Account takeover** (phishing, SIM swap, password reuse) | Passkeys are bound to the server's domain, require the phone's screen lock (user verification), and there is no phone number or password to steal. Recovery codes are rate-limited (5 per hour per address and per username). | The WebAuthn verifier has not been independently reviewed (see below). |
 | **Other users** (stalking, harassment, enumeration) | Message requests with a 3-message limit, blocks, privacy settings, presence visible to connections only, Story audiences enforced on every read, landing pages that never reveal whether an account exists, rate-limited lookups. | No moderator tooling yet; reports are stored but nobody reviews them. |
-| **Lost or stolen phone** | Passkeys need the phone's unlock. Sessions and devices can be signed out remotely. Tokens are stored in Keystore-backed secure storage; Android backup is disabled for the app. | — |
+| **Lost or stolen phone** | Passkeys need the phone's unlock. EPISTO's own app lock (PIN or fingerprint) guards the app. Sessions and devices — and with them a device key — can be signed out remotely. Tokens and device keys are stored in Keystore-backed secure storage; Android backup is disabled for the app. | A device key does not check who holds the phone; use the app lock. |
 | **Database leak** | Session tokens are stored as SHA-256 hashes, recovery codes as scrypt hashes, passkeys as public keys only. IP addresses are never written to the database. | **Development-format messages are readable**, as are profiles, Stories, Notes, Circle posts and the social graph. |
 | **Malicious or compromised server operator** | Today: very little — see the access table. With the MLS client: no access to message or attachment contents. | Metadata stays visible. Key verification (safety numbers) and key transparency are not built, so a malicious server could in future substitute a device key unnoticed. |
 | **Impersonation** | Usernames are compared on a "skeleton" that folds look-alikes (`0/o`, `1/l/i`, `rn/m`, `vv/w`, `_` and `.`); reserved names; old names held for 14 days after a change and 30 days after deletion; a permanent Episto ID that never changes. | No verified badges. |
@@ -54,11 +58,13 @@ by a global observer, large-scale denial of service.
 | Message text — with the MLS client | No | Ciphertext only; the server holds no keys. |
 | Message metadata: sender, conversation, time, size, order | Yes | Needed to deliver messages. |
 | Group membership, roles, titles | Yes | |
-| Attachments (not built yet) | Planned: no | Will be encrypted on the phone before upload. |
+| Attachments — **this build** | **Yes** | Uploaded as plain files (photos, videos, voice, documents, your own stickers). Kept 30 days; view-once ones deleted once everyone opened them. EPISTO's built-in stickers travel as a name only. |
+| Attachments — with the MLS client | No | Will be encrypted on the phone before upload. |
 | Stories, Notes, Circle posts, profiles | Yes | These are audience-controlled, not end-to-end encrypted. The server enforces the audience. |
 | Passkey private keys | No | They never leave the phone's credential manager. |
 | Passkey public keys, credential IDs, counters | Yes | Needed to verify sign-ins. |
 | Session tokens | No | Only SHA-256 hashes are stored. |
+| Device keys | No | Only SHA-256 hashes are stored. |
 | Recovery codes | No | Only scrypt hashes are stored. |
 | IP addresses | Briefly, in memory | Used for rate limiting; never stored in the database or logs. |
 | Interests | Yes | Only the ones you choose; used for Discover. |
@@ -96,6 +102,30 @@ every ceremony the server checks:
 > It implements a standard protocol with standard primitives — there is no
 > custom cryptography anywhere in EPISTO.
 
+### Device keys
+
+Passkeys need Google Play services, a Google account and a screen lock, and
+some phones' passkey services fail. So that EPISTO works on every phone, an
+account can also be created — or recovery finished — with a **device key**:
+32 random bytes made by the app (`Random.secure`), kept in the phone's
+Keystore-backed secure storage, and sent to the server only over HTTPS, which
+keeps only their SHA-256 (`server/src/auth/device-keys.js`).
+
+- It is a credential the app holds, like a refresh token — not a device
+  fingerprint: nothing about the phone's hardware or identifiers goes into it.
+- It signs in only the device it was registered for, and stops working when
+  that device is removed (Settings → Devices, or signing out, which revokes
+  the device).
+- Passkey accounts get one too after signing in, so their sessions renew
+  without a passkey prompt every 90 days.
+- Unlike a passkey it does not ask for the screen lock: anyone who can open
+  EPISTO on that phone is signed in. The app lock covers this.
+- It is gone if the app is uninstalled or its data cleared. Recovery codes
+  bring the account back; for an account without a passkey they are the only
+  way. A passkey can be added later in Settings.
+
+`EPISTO_ALLOW_DEVICE_KEYS=false` makes a server accept passkeys only.
+
 **Sessions.** Signing in creates a device record and a session. The token is
 256 random bits; the server stores only its SHA-256 hash. Sessions last 90
 days (configurable), can be revoked from Settings, and are revoked when a
@@ -115,9 +145,10 @@ restarts and don't span several server instances.
 2. **Recovery codes.** At sign-up the app shows 10 single-use codes once.
    They can be regenerated in Settings, which cancels the old set.
 3. **Using a code** (username + code) gives a 15-minute *recovery session*
-   whose only power is registering a new passkey. When that succeeds the
-   session becomes normal, a fresh set of codes is issued, the event is logged
-   and the account's other devices get a "recovery used" alert.
+   whose only power is registering a new passkey or a new device key. When
+   that succeeds the session becomes normal, a fresh set of codes is issued,
+   the event is logged and the account's other devices get a "recovery used"
+   alert.
 4. After recovering, remove the lost phone in Settings → Devices and its
    passkey in your password manager.
 
@@ -158,13 +189,16 @@ verification between two people), key transparency.
 
 ### The development envelope
 
-`dev-plain-v0` exists only so the rest of the app could be built and tested
-before the MLS client. It is accepted only when `EPISTO_ALLOW_DEV_PLAINTEXT=true`,
-and the server **refuses to start** with that setting when
-`NODE_ENV=production`. While it is on, the app labels every chat, the server's
-status page says messages are not end-to-end encrypted, and data exports say
-the same. When the MLS client ships, it will label any development-format
-message instead of presenting it as encrypted.
+`dev-plain-v0` exists so the app could be built, tested and used before the
+MLS client. It is accepted only when `EPISTO_ALLOW_DEV_PLAINTEXT=true`, and
+the server **refuses to start** with that setting when `NODE_ENV=production`.
+EPISTO's own deployment (`server/wrangler.jsonc`) has it on, because the app
+can't encrypt yet: messages and attachments are protected in transit (HTTPS)
+and by the server's access rules, not end to end. While it is on, the app
+labels every chat, Settings says so, the server's status page says messages
+are not end-to-end encrypted, and data exports say the same. When the MLS
+client ships, it will label any development-format message instead of
+presenting it as encrypted.
 
 ## Data classification and retention
 
@@ -177,7 +211,8 @@ message instead of presenting it as encrypted.
 | **Public** | Username, Episto ID, `assetlinks.json` | |
 | **Operational** | Rate-limit counters, logs | Memory only / no contents |
 
-Retention is enforced by the server — a retention job runs every minute, and
+Retention is enforced by the server — a retention job runs every minute (every
+five on Cloudflare), and
 reads check expiry too, so nothing lingers until the job runs:
 
 | Data | Rule |
@@ -185,7 +220,7 @@ reads check expiry too, so nothing lingers until the job runs:
 | Stories | Hidden from everyone but the owner at expiry (6–48 h). Kept in the owner's private archive by default; without the archive they are deleted, media included. Deleted Stories are purged after a day. |
 | Notes | Expire after 24 h; purged 7 days later. |
 | Disappearing messages | Contents dropped at expiry. |
-| Message attachments | Deleted after 30 days. |
+| Message attachments | Deleted after 30 days; view-once ones as soon as every other member has downloaded them (each member can download a view-once file once). |
 | Sign-in challenges | Deleted an hour after they expire. |
 | Sessions | Deleted 30 days after they expire or are revoked. |
 | Claimed KeyPackages | Deleted after 30 days. |

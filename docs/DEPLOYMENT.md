@@ -1,179 +1,194 @@
 # Deployment
 
-Everything here can be done from a phone browser. You need:
+EPISTO needs one server that everyone's app talks to. The recommended way is
+**Cloudflare's free Workers plan**: the server runs there as one SQLite
+Durable Object, keeps its data across deploys and restarts, and never goes to
+sleep. Everything below can be done from a phone browser.
 
-- a **GitHub** account with this code in a repository (private is fine);
-- a **Render** account (sign in with GitHub) for the server;
-- an **Android 9 or newer** phone with Google Play services, signed in to a
-  Google account, with a screen lock set — passkeys need all three.
+You need:
 
-The order matters, because each step produces something the next one needs:
+- a **GitHub** account with this code in a repository (this one);
+- a free **Cloudflare** account;
+- **Android 9 or newer** phones. Passkeys additionally need Google Play
+  services, a Google account and a screen lock; phones without them sign up
+  with a device key instead (see [SECURITY.md → Device keys](SECURITY.md#device-keys)).
 
-1. Signing key → 2. Server → 3. APK → 4. Connect passkeys → 5. Install
+## 1. Deploy the server on Cloudflare (free)
 
-## 1. Create the signing key (once, ever)
+1. Sign up at **dash.cloudflare.com** (email and password; no card needed for
+   the free plan) and confirm your email.
+2. In the dashboard: **Workers & Pages → Create → Import a repository**
+   (it may say *Connect to Git*). Choose **GitHub**, allow Cloudflare to
+   read the repository, and pick this one.
+3. Fill in:
+   - **Project / Worker name:** `episto` (it must match `name` in
+     `server/wrangler.jsonc`);
+   - **Production branch:** the branch with EPISTO (`episto`);
+   - **Root directory** (under *Advanced* or *Build settings*): `server`;
+   - **Build command:** leave empty;
+   - **Deploy command:** `npx wrangler deploy` (the default).
+   If Cloudflare asks you to choose a `workers.dev` subdomain, pick something
+   short — it becomes part of the address and can't easily change later.
+4. **Deploy.** After a minute or two the build shows *Success* and the
+   address: `https://episto.<your-subdomain>.workers.dev`. Open it: you
+   should see **EPISTO server is running**.
+5. Put the address in `deploy/server-url.txt` and push. That runs the
+   **Live server check** workflow (two throwaway accounts chat, send an
+   attachment and are deleted again) and builds the APK with the address
+   built in.
+
+From then on every push to the production branch that changes `server/`
+redeploys automatically. Data is kept.
+
+### What the free plan gives
+
+| | Free plan (December 2026) | What happens past it |
+|---|---|---|
+| Requests | 100,000 a day (API calls, WebSocket messages and the cleanup alarm all count) | Requests fail until 00:00 UTC |
+| Storage | 5 GB in total (accounts, messages, attachments) | Uploads and writes fail |
+| Uploads | 50 MB per attachment (`EPISTO_MAX_UPLOAD_MB`) | The app says the file is too big |
+
+A group of friends stays far below these. Chat attachments are deleted from
+the server after 30 days, and view-once ones as soon as everyone has opened
+them, which keeps storage small. Check Cloudflare's pricing page for current
+limits; the Workers Paid plan (US$5 a month at the time of writing) lifts them.
+
+Cloudflare's SQLite storage also keeps 30 days of point-in-time history.
+Restoring from it takes a small code change (the Durable Object's bookmark
+API); EPISTO has no restore button.
+
+### The address is permanent
+
+Passkeys belong to the server's address. If you later move to another one
+(for example your own domain), passkeys made for the old address stop
+working and people sign in again with a recovery code. Pick the subdomain
+before inviting anyone. For a custom domain, add it to the Worker in
+Cloudflare and set `EPISTO_RP_ID` (the bare domain) and `EPISTO_PUBLIC_URL`
+(with `https://`) as variables in `server/wrangler.jsonc`.
+
+## 2. The signing key
 
 Android only lets an app update over an older copy signed with the same key,
-and passkeys are tied to that key too. Make it once and keep it.
+and passkeys are tied to that key too (`/.well-known/assetlinks.json` lists
+its SHA-256, set as `EPISTO_ANDROID_CERT_SHA256` in `server/wrangler.jsonc`).
 
-1. The repository must be **private** while you do this (the workflow refuses
-   to run otherwise, because anyone can download artifacts from a public
-   repository). Then: **Actions → Create signing key → Run workflow**. Type
-   `MAKE A NEW KEY` in the box and run it.
-2. Open the finished run. Its **Summary** shows an `EPISTO_ANDROID_CERT_SHA256=…`
-   line — keep that page open.
-3. Download the **episto-signing-key** artifact at the bottom of the run
-   (it expires after a day). Open the zip in your Files app.
-4. Go to **Settings → Secrets and variables → Actions → New repository secret**
-   and create two secrets:
-   - `EPISTO_KEYSTORE_B64` — paste the entire contents of `EPISTO_KEYSTORE_B64.txt`
-   - `EPISTO_KEYSTORE_PASSWORD` — paste the contents of `EPISTO_KEYSTORE_PASSWORD.txt`
-5. Save a copy of both files somewhere private (a password manager or a
-   private cloud folder — **not** the repository), then delete the artifact
-   from the run page.
+EPISTO's key was made once and given to the owner as two files (a `.p12`
+keystore and a text file with its password and SHA-256). Keep both private.
+CI builds are signed with a temporary key; the APK people install is the CI
+build re-signed with the real key on a trusted machine:
 
-If you ever lose them, you can make a new key, but everyone has to uninstall
-the app, reinstall it and sign in with a recovery code.
+```sh
+EPISTO_KEYSTORE_PASSWORD=… python3 app/tool/apk_sign.py sign EPISTO.apk EPISTO-signed.apk episto-release.p12
+python3 app/tool/apk_sign.py verify EPISTO-signed.apk
+```
 
-## 2. Deploy the server
+Alternatively, store the key as repository secrets (`EPISTO_KEYSTORE_B64`,
+`EPISTO_KEYSTORE_PASSWORD`) and CI signs with it directly; see
+`.github/workflows/signing-key.yml`. Never commit the key.
 
-### Option A — try it for free
-
-1. Render → **New → Blueprint** → choose this repository. Render reads
-   `render.yaml` and proposes a web service called `episto`.
-2. When it asks for values, paste the `EPISTO_ANDROID_CERT_SHA256` value from
-   step 1. Leave the `LIVEKIT_*` values empty.
-3. Apply. After a minute or two the service shows a URL like
-   `https://episto-ab12.onrender.com`. Open it: you should see **EPISTO server
-   is running** with a short setup checklist.
-
-> **The free plan forgets everything.** Render wipes a free service's disk
-> when it sleeps (after 15 minutes without traffic), restarts or redeploys.
-> Accounts, chats and photos vanish, and your phone keeps a passkey for an
-> account that no longer exists. Use it to see the app work, then move to
-> option B. To clean up after a wipe, delete the old passkey from Google
-> Password Manager (search for your server's address) before signing up again.
-
-The server also needs about a minute to wake up after sleeping, so the app's
-first attempt may say the server can't be reached. Wait and tap **Try again**.
-
-### Option B — keep your data (paid)
-
-On the same service in Render:
-
-1. **Settings → Instance type → Starter** (US$7 a month at the time of writing).
-2. **Disks → Add disk**: mount path `/var/data`, size 1 GB (US$0.25 a month).
-3. **Environment** → add `EPISTO_DB_PATH` = `/var/data/episto.db` and
-   `EPISTO_MEDIA_DIR` = `/var/data/media`, then save.
-
-Check Render's pricing page for current prices.
-
-### Choose the address before inviting anyone
-
-Passkeys belong to the server's domain. If you later move to another address
-(for example your own domain), existing passkeys stop working there and
-everyone has to recover with a code. Pick the final address early. For a
-custom domain, also set `EPISTO_RP_ID` (the bare domain) and
-`EPISTO_PUBLIC_URL` (with `https://`).
+If the key is ever lost, a new one means everyone uninstalls, reinstalls and
+signs in with a recovery code (and the new SHA-256 goes into `wrangler.jsonc`).
 
 ## 3. Build the APK
 
-1. Repository → **Settings → Secrets and variables → Actions → Variables
-   tab → New repository variable**: `EPISTO_SERVER_URL` = your Render URL
-   (no trailing slash). The app then starts with your server filled in. You
-   can skip this and type the address in the app instead.
-2. **Actions → Android APK → Run workflow** (it also runs on every push to
-   `main` that changes `app/`). The first build takes about 10–15 minutes.
-3. Open the run. The **Summary** shows the passkey fingerprint of this APK.
-   It must match the one from step 1; if it says *Temporary signing key*, the
-   secrets from step 1 are missing or misnamed.
+The **EPISTO · Android APK** workflow builds on every push that changes the
+app. The server address built into the app comes from the run's input, else
+the `EPISTO_SERVER_URL` repository variable, else `deploy/server-url.txt`.
+Without one, the app asks for an address (or runs on the phone only).
 
-If the build fails, open the red step and copy the error. The app was written
-without being able to compile it here, so the first build may need a fix or
-two — send the log to Claude.
+The run publishes a pre-release with the APK (signed with CI's temporary key)
+and checks it on an emulator: the release APK end to end, the on-phone
+features, and two people chatting through the Cloudflare build of the server
+running on the CI machine.
 
-## 4. Connect passkeys
+## 4. Install and sign up
 
-If you entered `EPISTO_ANDROID_CERT_SHA256` in step 2 there is nothing to do.
-Otherwise: Render → your service → **Environment** → add it → save (the
-service restarts).
+1. Install the signed APK. Allow your browser or Files app to install apps;
+   Play Protect may warn about an unknown developer: **More details →
+   Install anyway**. An older EPISTO signed with another key must be
+   uninstalled first.
+2. Open EPISTO → **Create account** → choose a username → confirm with your
+   screen lock (a passkey). If the phone can't make a passkey, EPISTO offers
+   to go on with a device key; **Create without a passkey** does that
+   directly.
+3. Save the 10 recovery codes somewhere private. They are the way back in on
+   a new phone (and the only way, for an account without a passkey).
+4. Find friends in Discover by username or Episto ID, or share your link from
+   your profile.
 
-Check that it worked:
-
-- `https://<your-server>/.well-known/assetlinks.json` lists `app.episto` and
-  your fingerprint;
-- the status page at `https://<your-server>/` shows **Passkeys for Android**
-  as ready.
-
-Google caches this file, so a change can take a little while to reach phones.
-
-## 5. Install and sign up
-
-1. On the run page, download **episto-apk** and open the zip.
-2. Tap `app-release.apk`. Allow your browser or Files app to install apps
-   when asked. Play Protect may warn about an unknown developer: choose
-   **More details → Install anyway**.
-3. Open EPISTO → **Create account with a passkey** → pick a username →
-   confirm with your screen lock. Save the 10 recovery codes somewhere safe.
-
-Without a server, tap **Get started**: EPISTO runs on the phone only, with
-sample people, and keeps everything you do in its private storage. Nothing is
-sent anywhere. Settings → Connect an EPISTO server switches to a real account
-later.
+**Use EPISTO on this phone only** still runs EPISTO without a server, with
+sample people, for trying it out.
 
 ## Troubleshooting
 
 | Problem | What to check |
 |---|---|
-| Creating or using a passkey fails | Google account signed in, screen lock set, Google Play services up to date; `assetlinks.json` shows your fingerprint; the APK came from a run that used the permanent key. "Not linked to the server's domain" means the fingerprint or `assetlinks.json` is wrong or not picked up yet. |
-| The app can't reach the server | Open the server URL in the browser. On the free plan, wait a minute for it to wake up, then tap **Try again**. |
-| "App not installed" when updating | The new APK was signed with a different key (for example before you added the secrets). Uninstall, then install. |
-| Account vanished | Free plan wipe — see option A. |
-| Messages arrive only while the app is open | Expected: push notifications aren't built yet. |
+| The Cloudflare build fails | Open the build log. The Worker name must be `episto` and the root directory `server`. |
+| Creating a passkey fails | Google account signed in, screen lock set, Google Play services up to date; `https://<server>/.well-known/assetlinks.json` lists `app.episto` and the key's SHA-256; the APK is signed with that key. Or go on without a passkey. |
+| "App not installed" when updating | The new APK is signed with a different key. Uninstall, then install. |
+| Messages arrive only while EPISTO is open | Expected: there are no push notifications yet. |
 | Calls say they aren't available | Expected: see below. |
+| "Too many requests" for everyone | The free plan's daily requests are used up; they reset at 00:00 UTC. |
 
 ## Calls (optional, not usable yet)
 
 The server can ring people and hand out LiveKit tokens, but the app has no
 calling client yet, so there is no reason to set this up today. When there
-is: create a LiveKit project (LiveKit Cloud or your own server) and set
-`LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` on the server.
+is: create a LiveKit project and set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and
+`LIVEKIT_API_SECRET` on the server (Cloudflare: Worker → Settings →
+Variables and Secrets; the secret as a *Secret*).
+
+## Other hosts (Node)
+
+The same server runs on Node 22 or later with no dependencies
+(`npm start`), keeping its SQLite database and media in files:
+
+- **Render**: `render.yaml` is a Blueprint. The free plan wipes the disk
+  whenever the service sleeps (after 15 minutes without traffic), restarts or
+  redeploys, so accounts and chats vanish — only for a quick look. A paid
+  instance with a disk keeps data: mount it at `/var/data` and set
+  `EPISTO_DB_PATH=/var/data/episto.db`, `EPISTO_MEDIA_DIR=/var/data/media`.
+- **Containers** (Railway, Fly.io, Koyeb, a VPS): `server/Dockerfile`. Mount
+  a persistent volume at `/data` and put HTTPS in front (passkeys require it).
+
+Run exactly one instance ([ADR 0004](adr/0004-sqlite-single-node.md)).
 
 ## Environment variables
 
+On Cloudflare they are the `vars` in `server/wrangler.jsonc`; on Node,
+environment variables.
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `EPISTO_ANDROID_CERT_SHA256` | — | Fingerprint(s) of the APK signing key, comma-separated. Enables `assetlinks.json` and the Android passkey origin. |
+| `EPISTO_ANDROID_CERT_SHA256` | — | SHA-256 of the APK signing key(s), comma-separated. Enables `assetlinks.json` and the Android passkey origin. |
 | `EPISTO_ANDROID_PACKAGE` | `app.episto` when a fingerprint is set | Android application ID |
-| `EPISTO_RP_ID` | Render hostname, else `localhost` | Passkey domain. Never change it once people have signed up. |
-| `EPISTO_PUBLIC_URL` | Render URL, else `http://<rp id>:<port>` | Used in invitation links |
+| `EPISTO_RP_ID` | Cloudflare: the address of the first request; Render: its hostname; else `localhost` | Passkey domain. Never change it once people have signed up. |
+| `EPISTO_PUBLIC_URL` | as above | Used in invitation links |
 | `EPISTO_ORIGINS` | the public URL | Extra web origins allowed for passkeys (the Android origin is added automatically) |
-| `EPISTO_ALLOW_DEV_PLAINTEXT` | `false` | Accept the development message format. **Messages are not end-to-end encrypted while this is on.** Refused when `NODE_ENV=production`. |
-| `EPISTO_DB_PATH` | `./data/episto.db` | SQLite database file |
-| `EPISTO_MEDIA_DIR` | `./data/media` | Uploaded files |
-| `EPISTO_CLIENT_IP_HEADER` | — | Header the proxy sets with the visitor's address (Render: `true-client-ip`) |
-| `EPISTO_TRUST_PROXY` | `false` | Otherwise use the last `X-Forwarded-For` entry |
-| `EPISTO_SESSION_TTL_DAYS` | `90` | Session lifetime |
+| `EPISTO_ALLOW_DEV_PLAINTEXT` | `false` | Accept the development message format. **Messages and attachments are not end-to-end encrypted while this is on: the server can read them.** The app has no MLS client yet, so EPISTO needs it on. Refused when `NODE_ENV=production`. |
+| `EPISTO_ALLOW_DEVICE_KEYS` | `true` | Sign-up and sign-in with a device key for phones that can't make a passkey |
+| `EPISTO_MAX_UPLOAD_MB` | — (Cloudflare: `50`) | Largest attachment |
+| `EPISTO_RETENTION_INTERVAL_MS` | `60000` (Cloudflare: `300000`) | How often expired data is removed |
+| `EPISTO_DB_PATH`, `EPISTO_MEDIA_DIR` | `./data/…` | Node only: database file and uploads folder |
+| `EPISTO_CLIENT_IP_HEADER`, `EPISTO_TRUST_PROXY` | — | Node only, behind a proxy (Render: `true-client-ip`) |
+| `EPISTO_SESSION_TTL_DAYS` | `90` | Session lifetime (phones with a device key renew quietly) |
 | `EPISTO_LOG_LEVEL` | `info` | `debug` adds one line per request (route pattern, status, time) |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | — | Calls |
-| `PORT`, `HOST` | `8080`, `0.0.0.0` | |
+| `PORT`, `HOST` | `8080`, `0.0.0.0` | Node only |
 | `NODE_ENV` | `development` | Set `production` only once the MLS client ships |
-
-## Other hosts
-
-`server/Dockerfile` runs anywhere that runs containers (Railway, Fly.io,
-Koyeb, a VPS). Mount a persistent volume at `/data`, set the variables above,
-and put HTTPS in front — passkeys require it. Run exactly one instance
-([ADR 0004](adr/0004-sqlite-single-node.md)).
 
 ## Local development
 
 ```sh
 cd server
-npm test        # the whole suite
-npm run dev     # http://localhost:8080, development message format allowed
+npm test              # the whole suite on Node
+npm run dev           # Node server on http://localhost:8080
+npm install           # once, for wrangler
+npm run worker:dev    # the Cloudflare build on http://localhost:8787
+npm run worker:test   # the suite against it (start it with --var EPISTO_TEST_MODE:true)
+node tool/smoke.mjs https://episto.<you>.workers.dev   # check a deployment
 ```
 
-From the Android emulator the host machine is `http://10.0.2.2:8080`, which
-the app accepts. Passkeys need a real HTTPS domain, so test them against a
-deployed server.
+From the Android emulator the host machine is `http://10.0.2.2:<port>`; debug
+builds may use plain HTTP to that address only. Passkeys need a real HTTPS
+address, so test them against a deployed server.

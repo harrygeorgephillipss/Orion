@@ -3,7 +3,7 @@ name: EPISTO · Android APK
 on:
   push:
     branches: [episto]
-    paths: ['app/**', 'server/src/**', 'server/wrangler.jsonc', '.github/workflows/android.yml']
+    paths: ['app/**', 'server/src/**', 'server/wrangler.jsonc', 'deploy/server-url.txt', '.github/workflows/android.yml']
   pull_request:
     paths: ['app/**', 'server/src/**']
   workflow_dispatch:
@@ -96,13 +96,15 @@ jobs:
             echo "::notice::No signing secrets: the APK uses a throwaway key and is re-signed with tool/apk_sign.py."
           fi
 
+      # The server address built into the app: the run's input, else the
+      # repository variable, else deploy/server-url.txt (empty: the app asks).
       - name: Build release APK
         env:
           SERVER_URL: ${{ github.event.inputs.server_url || vars.EPISTO_SERVER_URL }}
-        run: >
-          flutter build apk --release
-          --build-number=${{ github.run_number }}
-          --dart-define=EPISTO_SERVER_URL="$SERVER_URL"
+        run: |
+          if [ -z "$SERVER_URL" ] && [ -f ../deploy/server-url.txt ]; then SERVER_URL="$(tr -d '[:space:]' < ../deploy/server-url.txt)"; fi
+          echo "Server built in: ${SERVER_URL:-none (the app asks)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          flutter build apk --release --build-number=${{ github.run_number }} --dart-define=EPISTO_SERVER_URL="$SERVER_URL"
 
       - name: Name the APK
         run: |

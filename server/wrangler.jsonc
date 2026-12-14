@@ -29,5 +29,8 @@
     "EPISTO_RETENTION_INTERVAL_MS": "300000",
     "EPISTO_LOG_LEVEL": "info"
   },
-  "observability": { "enabled": true }
+  // Off: Cloudflare's stored request logs would keep request details
+  // (addresses, headers with session tokens) that EPISTO promises not to log.
+  // `npx wrangler tail` shows live logs without storing them.
+  "observability": { "enabled": false }
 }

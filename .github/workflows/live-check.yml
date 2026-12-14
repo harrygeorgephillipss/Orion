@@ -1,0 +1,35 @@
+name: Live server check
+
+# Checks the deployed EPISTO server from outside, as the app uses it:
+# server/tool/smoke.mjs signs up two throwaway accounts, connects them, sends a
+# message (delivered live over the WebSocket) and an attachment, renews a
+# session, then deletes both accounts. The address comes from the input, or
+# from deploy/server-url.txt.
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Deployed server, e.g. https://episto.<you>.workers.dev'
+        required: false
+        default: ''
+  push:
+    branches: [episto]
+    paths: ['deploy/server-url.txt', 'server/tool/smoke.mjs', '.github/workflows/live-check.yml']
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check the server
+        env:
+          INPUT_URL: ${{ github.event.inputs.server_url }}
+        run: |
+          URL="$INPUT_URL"
+          if [ -z "$URL" ] && [ -f deploy/server-url.txt ]; then URL="$(tr -d '[:space:]' < deploy/server-url.txt)"; fi
+          if [ -z "$URL" ]; then echo "No server address yet: put it in deploy/server-url.txt."; exit 0; fi
+          node server/tool/smoke.mjs "$URL" "71:7E:51:E9:1C:9B:37:D7:68:F3:6A:31:63:AE:97:55:DF:7A:30:40:22:C8:82:CC:63:D5:FF:51:47:62:3E:08" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"

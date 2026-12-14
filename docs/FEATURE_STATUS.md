@@ -8,14 +8,26 @@ unless it works end to end in this build.
 - **Awaiting configuration** — built, but needs a service, credential or setting you must provide.
 - **Not built** — designed or planned only.
 
-"Server tested" means covered by `server/test` (78 tests, run in CI on Node 22
-and 24). "Emulator tested" means the app was driven on an Android 14 (API 34)
-emulator in CI: on-device integration tests through the real screens, plus the
-signed release APK installed, updated, opened and used step by step
-(`app/tool/e2e.sh`), with screenshots in the run log. The app has not yet been
-confirmed on a physical phone.
+"Server tested" means covered by `server/test` (93 tests, run in CI on Node 22
+and 24 **and** in workerd, Cloudflare's runtime, against the Cloudflare build).
+"Emulator tested" means the app was driven on an Android 14 (API 34) emulator
+in CI: on-device integration tests through the real screens, plus the signed
+release APK installed, updated, opened and used step by step
+(`app/tool/e2e.sh`), with screenshots in the run log. "Server emulator
+tested" means the app on the emulator signed up and chatted with a second
+account through the Cloudflare build of the server running on the CI machine
+(`app/integration_test/server_test.dart`). The app has not yet been confirmed
+on a physical phone.
 
-_Last reviewed: 9 December 2026._
+_Last reviewed: 14 December 2026._
+
+## The server
+
+| Feature | Status | Notes |
+|---|---|---|
+| Cloudflare Workers (free plan), one SQLite Durable Object | Operational — server tested in workerd; server emulator tested | Data survives deploys and restarts; never sleeps. Deploying needs a Cloudflare account ([DEPLOYMENT](DEPLOYMENT.md)). |
+| Node 22+ (Render, Docker, VPS) | Operational — server tested | Same code; SQLite and media files on disk. Render's free plan loses data. |
+| Live deployment check | Operational | `server/tool/smoke.mjs`, run by the **Live server check** workflow. |
 
 ## On this phone (no server)
 
@@ -43,10 +55,12 @@ every screen and a note in every chat say so.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Sign up with a passkey (no phone number, no password) | Awaiting configuration | Server verifier tested with a software authenticator (ES256, Ed25519, RS256; UV required). On Android it needs a deployed HTTPS server, `EPISTO_ANDROID_CERT_SHA256`, and an APK signed with a stable key. Not yet tried on a real device. |
+| Sign up with a passkey (no phone number, no password) | Awaiting configuration | Server verifier tested with a software authenticator (ES256, Ed25519, RS256; UV required), on Node and in workerd (Web Crypto). The certificate SHA-256 is set in `server/wrangler.jsonc`; needs the deployed HTTPS address. Not yet tried on a real device. |
+| Sign up without a passkey (device key) | Operational — server emulator tested | For phones that can't make a passkey: a random key kept in Keystore-backed storage, only its hash on the server. Offered when the passkey fails, or directly. See SECURITY.md → Device keys. |
+| Quiet session renewal | Operational — server emulator tested | The device key renews an expired or ended session at start without a prompt. |
 | Sign in with a passkey | Awaiting configuration | As above. Signature counters are checked for cloned authenticators. |
 | Username (changeable) + permanent Episto ID | Operational | Look-alike protection (`0/o`, `1/l/i`, `rn/m`, `vv/w`, `_`/`.`), reserved words, 14-day change cooldown, old names held 14 days for their owner. Deleted accounts' names are held 30 days. |
-| Recovery codes | Operational | 10 single-use codes, shown once, stored as scrypt hashes. Recovery gives a restricted session whose only power is adding a new passkey. |
+| Recovery codes | Operational | 10 single-use codes, shown once, stored as scrypt hashes. Recovery gives a restricted session whose only power is adding a new passkey or a device key. |
 | Add more passkeys | Operational | Settings → Passkeys. Renaming and removing are server-only for now. |
 | Sessions and devices (list, sign out remotely) | Operational | |
 | Security activity log | Partial | Recorded by the server and returned by `/v1/security/events`; not shown in the app yet. |
@@ -60,7 +74,7 @@ every screen and a note in every chat say so.
 
 | Feature | Status | Notes |
 |---|---|---|
-| One-to-one chats | Operational — **not end-to-end encrypted** | Uses the `dev-plain-v0` development format: base64 JSON the server could read. Every chat shows "Not end-to-end encrypted yet (development build)". |
+| One-to-one chats | Operational — **not end-to-end encrypted**; server emulator tested | Uses the `dev-plain-v0` development format over HTTPS: the server can read it. Every chat shows "Not end-to-end encrypted yet". Messages arrive live over the WebSocket. |
 | End-to-end encryption (MLS, RFC 9420) | Partial | Server side is built and tested: KeyPackage directory (one-time + last-resort), device identity keys, per-conversation ordering, one Commit per epoch, Welcome inbox. **The app has no MLS client yet.** |
 | Group chats | Operational — not end-to-end encrypted | Create, add members, owner/admin roles on the server. Group settings screens are limited in the app. |
 | Message requests | Operational | Strangers land in Requests; at most 3 messages before you accept. Who can message you is a privacy setting. |
@@ -70,7 +84,9 @@ every screen and a note in every chat say so.
 | Delete for everyone | Operational | Sender, or group admins. |
 | Pinned messages | Partial | Server only. |
 | Disappearing messages | Partial | Server enforces expiry (5 min to 90 days); there is no switch for it in the app yet. |
-| Photos, videos, files, voice notes in chats | Not built with a server | Work fully on this phone (see above). With a server they need client-side encryption before upload, which comes with the MLS client; the app says so. |
+| Photos, videos, files, voice notes in chats | Operational — **not end-to-end encrypted**; photos server emulator tested | Uploaded as plain files (streamed), up to 50 MB; the server can read them. Downloaded and kept on the phone as chats show them (videos over 15 MB when tapped). Voice notes and documents use the same path but have not been driven on the emulator with a server yet. Kept on the server 30 days. |
+| Stickers with a server | Operational — server emulator tested | Your own stickers stay on your phone and are uploaded like a photo when sent; EPISTO's built-in stickers travel as a name. |
+| View once with a server | Partial | The server lets each other member download a view-once file once and deletes it when all have (server tested); the phone deletes its copy after viewing. Not yet driven on the emulator with a server. |
 | Presence (online / last seen) | Operational | Green dot online, grey offline. Can be hidden in privacy settings. |
 | Mute | Partial | Server only. |
 | Push notifications | Not built | Planned as data-only pushes that never carry message text. Local notifications (previews off by default) appear while the app is running. |
