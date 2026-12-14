@@ -40,15 +40,34 @@ class _RecoveryCodesScreenState extends State<RecoveryCodesScreen> {
             Container(
               padding: const EdgeInsets.all(EpSpace.l),
               decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(EpRadius.medium)),
-              child: GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                childAspectRatio: 4,
-                children: [
-                  for (final c in codes)
-                    Center(child: SelectableText(c, style: TextStyle(fontFamily: 'monospace', fontSize: 16, letterSpacing: 1.5, color: p.ink))),
-                ],
+              // Two columns where a code fits twice, else one (small phones,
+              // large text); a code is never wrapped onto two lines.
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final cols = box.maxWidth >= 260 ? 2 : 1;
+                  return SelectionArea(
+                    child: GridView.count(
+                      crossAxisCount: cols,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      childAspectRatio: cols == 2 ? 3.4 : 6.5,
+                      children: [
+                        for (final c in codes)
+                          Center(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                c,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(fontFamily: 'monospace', fontSize: 16, letterSpacing: 1.5, color: p.ink),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
             const SizedBox(height: EpSpace.m),

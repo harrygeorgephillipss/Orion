@@ -48,7 +48,6 @@ abstract final class BackgroundCheck {
         _task,
         frequency: const Duration(minutes: 15),
         constraints: Constraints(networkType: NetworkType.connected),
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
       );
     } catch (e) {
       debugPrint('EPISTO: background checks unavailable: $e');
