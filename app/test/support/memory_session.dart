@@ -56,7 +56,16 @@ class MemorySession extends SessionStore {
     values
       ..remove('token')
       ..remove('deviceKey')
-      ..remove('device');
+      ..remove('device')
+      ..remove('notified');
+  }
+
+  @override
+  Future<String?> notifiedSeq() async => values['notified'];
+
+  @override
+  Future<void> setNotifiedSeq(String value) async {
+    values['notified'] = value;
   }
 
   @override

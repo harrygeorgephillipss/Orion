@@ -15,6 +15,7 @@ class SessionStore {
   static const _previews = 'episto.previews';
   static const _capture = 'episto.pendingCapture';
   static const _lock = 'episto.lock';
+  static const _notified = 'episto.notifiedSeq';
 
   Future<String?> token() => _read(_token);
   Future<String?> deviceId() => _read(_device);
@@ -37,6 +38,10 @@ class SessionStore {
   /// The app lock's settings (the PIN only as a salted hash).
   Future<String?> lockSettings() => _read(_lock);
 
+  /// For the background check: the last message per chat already notified.
+  Future<String?> notifiedSeq() => _read(_notified);
+  Future<void> setNotifiedSeq(String value) => _s.write(key: _notified, value: value);
+
   Future<void> saveSession({required String token, required String deviceId}) async {
     await _s.write(key: _token, value: token);
     await _s.write(key: _device, value: deviceId);
@@ -51,6 +56,7 @@ class SessionStore {
     await _s.delete(key: _token);
     await _s.delete(key: _deviceKey);
     await _s.delete(key: _device);
+    await _s.delete(key: _notified);
   }
 
   Future<void> setServer(String url) => _s.write(key: _server, value: url);

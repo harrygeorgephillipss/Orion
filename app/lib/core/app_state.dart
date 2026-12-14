@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import '../app/config.dart';
 import 'api_client.dart';
 import 'api_repository.dart';
+import 'background_check.dart';
 import 'local/local_repository.dart';
 import 'local/local_store.dart';
 import 'local/media_store.dart';
@@ -155,6 +156,8 @@ class AppState extends ChangeNotifier {
       me = m;
       problem = null;
       _set(m.scope == 'recovery' ? AuthStatus.recovery : AuthStatus.signedIn);
+      // Notices new messages while EPISTO is closed (there is no push service).
+      if (m.scope != 'recovery') unawaited(BackgroundCheck.schedule());
     } on ApiException catch (e) {
       api.close();
       if (e.isAuth) {
@@ -214,7 +217,7 @@ class AppState extends ChangeNotifier {
     if (old != null) await old.dispose();
     if (next != null) {
       _eventsSub = next.events.listen((e) {
-        if (e.event == 'link.unauthorized') unawaited(signOut(message: 'This session was signed out from another device.'));
+        if (e.event == 'link.unauthorized') unawaited(_sessionLost());
         if (e.event == 'message.new') unawaited(_notify(e.data));
       });
     }
@@ -521,6 +524,7 @@ class AppState extends ChangeNotifier {
       }
     }
     await store.forgetDevice();
+    unawaited(BackgroundCheck.cancel());
     await store.setLocal(false);
     await _replaceRepo(null);
     await lock.forget();
@@ -556,13 +560,41 @@ class AppState extends ChangeNotifier {
       }
       if (!revoked) await r.signOut();
     }
+    await _signOutHere(message: message);
+  }
+
+  /// Forgets the session and device key on this phone (no server calls).
+  Future<void> _signOutHere({String? message}) async {
     await store.forgetDevice();
+    unawaited(BackgroundCheck.cancel());
     await store.setLocal(false);
     await _replaceRepo(null);
     me = null;
     pendingRecoveryCodes = null;
     problem = message;
     _set(AuthStatus.signedOut);
+  }
+
+  bool _recovering = false;
+
+  /// The server closed the live connection because this session ended. It may
+  /// simply have expired: the device key renews it. If this phone was removed
+  /// from another device, that fails too, and the phone signs out.
+  Future<void> _sessionLost() async {
+    if (_recovering) return;
+    _recovering = true;
+    try {
+      final r = await _renewWithDeviceKey();
+      if (r.token != null) {
+        await _startApi(r.token!, renewed: true);
+      } else if (r.problem == null) {
+        await _signOutHere(message: 'This phone was signed out from another device.');
+      }
+      // Otherwise the server couldn't be asked: keep everything; the next
+      // start tries again.
+    } finally {
+      _recovering = false;
+    }
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
