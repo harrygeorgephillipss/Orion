@@ -76,7 +76,7 @@ GoRouter buildRouter(AppState state) {
       StatefulShellRoute(
         builder: (context, routerState, shell) => HomeShell(shell: shell, marks: marks),
         navigatorContainerBuilder: (context, shell, children) =>
-            SwipeTabs(shell: shell, marks: marks, backdrop: const ChatWallpaper(), children: children),
+            SwipeTabs(shell: shell, marks: marks, backdrop: const ChatWallpaper(underTabBar: true), children: children),
         branches: [
           StatefulShellBranch(preload: true, routes: [GoRoute(path: '/chats', builder: (c, s) => const ChatsScreen())]),
           StatefulShellBranch(preload: true, routes: [GoRoute(path: '/stories', builder: (c, s) => const StoriesScreen())]),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_state.dart';
 import '../../core/models.dart';
 import '../../core/realtime.dart';
+import '../../core/wallpaper.dart';
 import '../../design/async_view.dart';
 import '../../design/motion.dart';
 import '../../design/tokens.dart';
@@ -31,9 +32,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
   StreamSubscription<RealtimeEvent>? _sub;
   Timer? _debounce;
 
+  late final WallpaperSettings _wall = AppScope.read(context).wallpaper;
+
+  void _wallChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    _wall.addListener(_wallChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final repo = AppScope.read(context).repo;
       _sub = repo.events.listen((e) {
@@ -47,6 +55,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   @override
   void dispose() {
+    _wall.removeListener(_wallChanged);
     _sub?.cancel();
     _debounce?.cancel();
     super.dispose();
@@ -198,6 +207,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
                   itemBuilder: (context, i) => _ChatRow(
                     conversation: visible[i],
                     myId: myId,
+                    overWallpaper: _wall.on,
                     presence: _presenceFor(visible[i], myId),
                     onTap: () async {
                       await context.push('/chat/${visible[i].id}');
@@ -248,9 +258,12 @@ class _LinkDot extends StatelessWidget {
 }
 
 class _ChatRow extends StatelessWidget {
-  const _ChatRow({required this.conversation, required this.myId, required this.presence, required this.onTap});
+  const _ChatRow({required this.conversation, required this.myId, required this.presence, required this.onTap, this.overWallpaper = false});
   final Conversation conversation;
   final String myId;
+
+  /// Over a wallpaper, the quieter text is a little brighter so it reads.
+  final bool overWallpaper;
   final Presence presence;
   final VoidCallback onTap;
 
@@ -262,6 +275,7 @@ class _ChatRow extends StatelessWidget {
     final unread = c.unread > 0;
     final when = c.lastMessageAt ?? c.createdAt;
     final preview = c.isRequest ? 'Message request — tap to read' : (c.preview ?? (c.lastSeq == 0 ? 'Say hello' : 'New message'));
+    final quiet = overWallpaper ? p.tertiary : p.secondary;
     return InkWell(
       onTap: onTap,
       child: SizedBox(
@@ -284,13 +298,13 @@ class _ChatRow extends StatelessWidget {
                       const SizedBox(width: EpSpace.s),
                       Text(
                         shortTime(when),
-                        style: EpType.footnote.copyWith(color: unread ? p.ink : p.secondary, fontWeight: unread ? FontWeight.w600 : FontWeight.w400),
+                        style: EpType.footnote.copyWith(color: unread ? p.ink : quiet, fontWeight: unread ? FontWeight.w600 : FontWeight.w400),
                       ),
                     ]),
                     const SizedBox(height: 3),
                     Row(children: [
                       Expanded(
-                        child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: EpType.callout.copyWith(color: p.secondary)),
+                        child: Text(preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: EpType.callout.copyWith(color: quiet)),
                       ),
                       if (c.isMuted) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(Icons.notifications_off_outlined, size: 15, color: p.offline)),
                       if (unread)

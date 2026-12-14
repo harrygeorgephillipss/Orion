@@ -200,7 +200,8 @@ drive shot swipe-tabs-stories
 step drive swipe "Add to your Story" 0.55
 step drive wait "Night Readers" 10
 step drive tapuntil "Meera Pillai" "Attach"
-step drive swipe "Sending the photos tonight" 0.3 swipe-reply-half
+# The newest message from Meera (older ones may be under the header by now).
+step drive swipe "Ha, yes" 0.45 swipe-reply-half
 step drive wait "Replying to" 10
 drive shot swipe-reply
 step drive tap "Cancel reply"

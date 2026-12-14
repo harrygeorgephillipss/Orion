@@ -12,16 +12,44 @@ import 'tokens.dart';
 /// The chat wallpaper chosen in Settings, full size: behind Chats and
 /// behind every conversation. Nothing at all when there is none.
 class ChatWallpaper extends StatelessWidget {
-  const ChatWallpaper({super.key});
+  const ChatWallpaper({super.key, this.underTabBar = false});
+
+  /// Behind Chats: the wallpaper darkens (or, in light mode, lightens)
+  /// towards the tab bar, so that its names stay easy to read.
+  final bool underTabBar;
 
   @override
   Widget build(BuildContext context) {
     final w = AppScope.read(context).wallpaper;
     return ListenableBuilder(
       listenable: w,
-      builder: (context, _) => w.on
-          ? WallpaperView(id: w.id, photo: w.photo, dim: w.dim, soft: w.soft)
-          : const SizedBox.shrink(),
+      builder: (context, _) {
+        if (!w.on) return const SizedBox.shrink();
+        final view = WallpaperView(id: w.id, photo: w.photo, dim: w.dim, soft: w.soft);
+        if (!underTabBar) return view;
+        final ground = EpPalette.of(context).ground;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            view,
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: MediaQuery.paddingOf(context).bottom + 72,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [ground.withValues(alpha: 0), ground.withValues(alpha: 0.7)],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
