@@ -22,6 +22,8 @@ that cannot find its target prints the visible labels and exits non-zero.
                                          width (negative: left), slowly; SHOT: a screenshot
                                          taken half way, the finger still down
     tool/drive.py swipeat FX FY DX [SHOT] the same from a point given as fractions of the screen
+    tool/drive.py swipefrom LABEL FX DX [SHOT] the same at LABEL's height, FX across the screen
+                                         (a message's label covers its whole row)
     tool/drive.py labels                 print every visible label
 """
 import base64
@@ -267,8 +269,12 @@ def main() -> int:
         print(f"Not found while scrolling: {label!r}")
         show_labels(dump())
         return 1
-    if cmd in ("swipe", "swipeat"):
+    if cmd in ("swipe", "swipeat", "swipefrom"):
         w, h = screen()
+        fx = None
+        if cmd == "swipefrom":
+            fx = float(rest[1])
+            rest = [rest[0]] + rest[2:]
         if cmd == "swipeat":
             x, y = int(float(rest[0]) * w), int(float(rest[1]) * h)
             frac = float(rest[2])
@@ -284,6 +290,8 @@ def main() -> int:
                 return 1
             hit = settled(label, hit)
             x, y = hit[2]
+            if fx is not None:
+                x = int(fx * w)
             what = repr(hit[0])
         to = max(1, min(w - 1, int(x + frac * w)))
         # One slow, steady swipe (1.6 s): the screenshot catches it part way.
