@@ -40,6 +40,22 @@ export function runRetention({ db, hub, media, now }) {
   }
   stats.attachmentsPurged = oldMedia.length;
 
+  // View-once attachments that every other active member has opened.
+  const seen = db.all(
+    `SELECT m.id FROM media m
+      WHERE m.once = 1 AND m.purpose = 'message'
+        AND NOT EXISTS (
+          SELECT 1 FROM conversation_members cm
+           WHERE cm.conversation_id = m.conversation_id AND cm.account_id != m.owner_id AND cm.state = 'active'
+             AND NOT EXISTS (SELECT 1 FROM media_views v WHERE v.media_id = m.id AND v.account_id = cm.account_id))
+      LIMIT 5000`,
+  );
+  for (const m of seen) {
+    db.run('DELETE FROM media WHERE id = ?', m.id);
+    media.remove(m.id);
+  }
+  stats.viewOncePurged = seen.length;
+
   stats.notesPurged = db.run('DELETE FROM notes WHERE (expires_at IS NOT NULL AND expires_at <= ?) OR (deleted_at IS NOT NULL AND deleted_at <= ?)', t - 7 * DAY, t - 7 * DAY).changes;
   stats.challengesPurged = db.run('DELETE FROM challenges WHERE expires_at <= ?', t - 3_600_000).changes;
   stats.sessionsPurged = db.run('DELETE FROM sessions WHERE (revoked_at IS NOT NULL AND revoked_at <= ?) OR expires_at <= ?', t - 30 * DAY, t - 30 * DAY).changes;

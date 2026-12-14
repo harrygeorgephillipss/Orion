@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
@@ -12,27 +14,71 @@ import 'repository.dart';
 
 /// Talks to a real EPISTO server.
 class ApiRepository implements Repository {
-  ApiRepository({required this.api, required Me me, required this.passkeysService})
+  ApiRepository({required this.api, required Me me, required this.passkeysService, MediaStore? media})
       : _myId = me.id,
-        link = RealtimeLink(baseUrl: api.baseUrl, token: api.token ?? '');
+        _media = media,
+        link = RealtimeLink(baseUrl: api.baseUrl, token: api.token ?? '') {
+    _linkSub = link.events.listen(_forward);
+  }
 
   final ApiClient api;
   final PasskeyService passkeysService;
   final String _myId;
   final RealtimeLink link;
 
+  /// This phone's copies of attachments: your uploads, and downloads of what
+  /// others sent (fetched when a chat shows them).
+  final MediaStore? _media;
+
+  /// Largest attachment the server takes (EPISTO_MAX_UPLOAD_MB).
+  static const maxUploadBytes = 50 * 1024 * 1024;
+
   /// Last readable message per conversation, so the chat list can show a
   /// preview (the server only ever holds ciphertext).
   final Map<String, ChatMessage> _last = {};
 
+  /// Recent messages by id (for view-once updates).
+  final Map<String, ChatMessage> _byId = {};
+  final Map<String, Future<File?>> _downloads = {};
+  final _events = StreamController<RealtimeEvent>.broadcast();
+  late final StreamSubscription<RealtimeEvent> _linkSub;
+
   void start() => link.connect();
+
+  /// Server events pass through; view-once media already opened on this
+  /// phone stay opened when a message is sent again.
+  void _forward(RealtimeEvent e) {
+    if (e.event == 'message.new' || e.event == 'message.updated') {
+      try {
+        final raw = ChatMessage.fromJson(e.data);
+        final m = _local(raw);
+        _byId[m.id] = m;
+        if (!identical(m, raw)) {
+          _events.add(RealtimeEvent(e.event, m.toJson()));
+          return;
+        }
+      } catch (_) {
+        // Not a message we can read; pass it on as it came.
+      }
+    }
+    _events.add(e);
+  }
+
+  /// Applies what only this phone knows to a message from the server.
+  ChatMessage _local(ChatMessage m) {
+    final a = m.body.attachment;
+    final media = _media;
+    if (a == null || media == null || !a.isRemote || !a.viewOnce || a.opened) return m;
+    if (!media.wasOpened(a.media!)) return m;
+    return m.copyWith(body: m.body.withAttachment(a.copyWith(openedAt: DateTime.now())));
+  }
 
   @override
   bool get isLocal => false;
   @override
   String get myId => _myId;
   @override
-  Stream<RealtimeEvent> get events => link.events;
+  Stream<RealtimeEvent> get events => _events.stream;
   @override
   ValueListenable<LinkState> get linkState => link.state;
   @override
@@ -42,9 +88,40 @@ class ApiRepository implements Repository {
   @override
   ImageProvider? mediaImage(String mediaId) => NetworkImage(api.mediaUrl(mediaId), headers: api.authHeaders);
   @override
-  MediaStore? get media => null;
+  MediaStore? get media => _media;
+
   @override
-  Future<void> viewOnceOpened(String conversationId, String messageId) async {}
+  Future<void> viewOnceOpened(String conversationId, String messageId) async {
+    final media = _media;
+    final m = _byId[messageId];
+    final a = m?.body.attachment;
+    if (media == null || m == null || a == null || !a.viewOnce || a.opened) return;
+    await media.markOpened(a);
+    final next = m.copyWith(body: m.body.withAttachment(a.copyWith(openedAt: DateTime.now())));
+    _byId[messageId] = next;
+    _events.add(RealtimeEvent('message.updated', next.toJson()));
+  }
+
+  /// This phone's copy of [a], downloading it from the server first if needed.
+  @override
+  Future<File?> ensureMedia(Attachment a) async {
+    final media = _media;
+    if (media == null || a.isBuiltinSticker) return null;
+    final here = media.fileFor(a);
+    if (await here.exists()) return here;
+    if (!a.isRemote) return null;
+    final id = MediaStore.safeId(a.media!);
+    if (a.viewOnce && media.wasOpened(id)) return null;
+    return _downloads.putIfAbsent(id, () async {
+      try {
+        final target = await media.downloadTarget(a);
+        await api.download('/v1/media/${Uri.encodeComponent(id)}', target);
+        return target;
+      } finally {
+        unawaited(Future<void>.delayed(Duration.zero, () => _downloads.remove(id)));
+      }
+    });
+  }
 
   void remember(ChatMessage m) {
     if (!m.isVisible) return;
@@ -122,27 +199,52 @@ class ApiRepository implements Repository {
     final q = <String, String>{'limit': '50'};
     if (before != null) q['before'] = '$before';
     if (after != null) q['after'] = '$after';
-    final list = jList((await api.get('/v1/conversations/$conversationId/messages', query: q))['messages']).map(ChatMessage.fromJson).toList();
+    final list = jList((await api.get('/v1/conversations/$conversationId/messages', query: q))['messages']).map(ChatMessage.fromJson).map(_local).toList();
     for (final m in list) {
       remember(m);
+      _byId[m.id] = m;
     }
     return list;
   }
 
   @override
   Future<ChatMessage> send(String conversationId, MessageBody body, String clientMsgId) async {
-    if (body.attachment != null) {
-      throw StateError('Attachments need encrypted media upload, which this build does not have yet.');
+    var wire = body;
+    final a = body.attachment;
+    if (a != null && !a.isBuiltinSticker) {
+      // The file goes up first (as plain bytes in this development build:
+      // the server could read it, as it can read messages; the app says so),
+      // then the message names it by its media id. Your own path never travels.
+      final media = _media;
+      if (media == null) throw StateError('Attachments can’t be stored on this phone.');
+      var mediaId = a.media;
+      if (mediaId == null || mediaId.isEmpty) {
+        final file = media.fileFor(a);
+        if (!await file.exists()) throw StateError('This file is no longer on this phone.');
+        final size = await file.length();
+        if (size > maxUploadBytes) {
+          throw StateError('Files over ${maxUploadBytes ~/ (1024 * 1024)} MB can’t be sent through the server.');
+        }
+        final res = await api.uploadFile('/v1/media', file, size, 'application/octet-stream', query: {
+          'purpose': 'message',
+          'conversationId': conversationId,
+          if (a.viewOnce) 'once': '1',
+        });
+        mediaId = jStr(jMap(res['media'])['id']);
+        await media.linkUpload(mediaId, a);
+      }
+      wire = body.withAttachment(a.copyWith(file: '', media: mediaId));
     }
     final res = await api.post('/v1/conversations/$conversationId/messages', {
       'clientMsgId': clientMsgId,
       'kind': 'application',
       // Development envelope until the MLS client lands (see docs/SECURITY.md).
       'scheme': 'dev-plain-v0',
-      'ciphertext': body.encode(),
+      'ciphertext': wire.encode(),
     });
     final m = ChatMessage.fromJson(res['message']);
     remember(m);
+    _byId[m.id] = m;
     return m;
   }
 
@@ -200,14 +302,18 @@ class ApiRepository implements Repository {
   // Sending a sticker is sending an image: with a server that needs the
   // encrypted media upload this build doesn't have yet (like attachments).
   @override
-  Future<List<Sticker>> stickers() async => const [];
+  Future<List<Sticker>> stickers() async => await _media?.shelf() ?? const [];
+
+  // Your stickers are kept on this phone; a sent sticker is uploaded like a photo.
+  @override
+  Future<Sticker> addSticker(Uint8List png) async {
+    final media = _media;
+    if (media == null) throw StateError('Stickers can’t be stored on this phone.');
+    return media.addToShelf(png);
+  }
 
   @override
-  Future<Sticker> addSticker(Uint8List png) async =>
-      throw StateError('Stickers need encrypted media upload, which this build can’t do with an EPISTO server yet. They work fully in on-phone mode.');
-
-  @override
-  Future<void> deleteSticker(String id) async {}
+  Future<void> deleteSticker(String id) async => _media?.removeFromShelf(id);
 
   // ── Notes ─────────────────────────────────────────────────────────────
   @override
@@ -442,7 +548,9 @@ class ApiRepository implements Repository {
 
   @override
   Future<void> dispose() async {
+    await _linkSub.cancel();
     await link.close();
+    await _events.close();
     api.close();
   }
 }

@@ -457,6 +457,14 @@ class LocalRepository implements Repository {
   }
 
   @override
+  Future<File?> ensureMedia(Attachment a) async {
+    final m = media;
+    if (m == null || a.isBuiltinSticker) return null;
+    final f = m.fileFor(a);
+    return await f.exists() ? f : null;
+  }
+
+  @override
   Future<void> viewOnceOpened(String conversationId, String messageId) => _openViewOnce(conversationId, messageId);
 
   @override

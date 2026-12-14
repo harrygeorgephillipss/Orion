@@ -74,6 +74,53 @@ class ApiClient {
         timeout: const Duration(minutes: 2),
       );
 
+  /// Streams a file to the server (attachments): it is never read whole into memory.
+  Future<Json> uploadFile(String path, File file, int length, String contentType, {Map<String, String>? query}) => _send(
+        () async {
+          final req = http.StreamedRequest('POST', uri(path, query))
+            ..headers.addAll({..._headers, 'content-type': contentType})
+            ..contentLength = length;
+          file.openRead().listen(req.sink.add, onError: req.sink.addError, onDone: req.sink.close, cancelOnError: true);
+          return http.Response.fromStream(await _http.send(req));
+        },
+        // Slow mobile data: give a large file time.
+        timeout: Duration(seconds: 60 + length ~/ (64 * 1024)),
+      );
+
+  /// Downloads an attachment into [to] (via a temporary file next to it).
+  Future<void> download(String path, File to) async {
+    final part = File('${to.path}.part');
+    http.StreamedResponse res;
+    try {
+      res = await _http.send(http.Request('GET', uri(path))..headers.addAll(authHeaders)).timeout(_timeout);
+    } on TimeoutException {
+      throw const ApiException(0, 'timeout', 'The download did not start. Check your connection.');
+    } on SocketException {
+      throw const ApiException(0, 'offline', 'You appear to be offline.');
+    } on http.ClientException catch (e) {
+      throw ApiException(0, 'network', 'Could not reach the server (${e.message}).');
+    }
+    if (res.statusCode != 200) {
+      await res.stream.drain<void>();
+      throw ApiException(
+        res.statusCode,
+        res.statusCode == 410 ? 'gone' : 'http_${res.statusCode}',
+        res.statusCode == 404 || res.statusCode == 410 ? 'This file is no longer on the server.' : 'The server returned an error (${res.statusCode}).',
+      );
+    }
+    try {
+      final sink = part.openWrite();
+      await res.stream.timeout(const Duration(seconds: 60)).pipe(sink);
+      await part.rename(to.path);
+    } catch (e) {
+      try {
+        if (await part.exists()) await part.delete();
+      } catch (_) {}
+      if (e is TimeoutException) throw const ApiException(0, 'timeout', 'The download stalled. Try again.');
+      rethrow;
+    }
+  }
+
   Future<Json> _send(Future<http.Response> Function() run, {Duration timeout = _timeout}) async {
     http.Response res;
     try {

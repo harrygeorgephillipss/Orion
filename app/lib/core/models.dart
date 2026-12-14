@@ -313,6 +313,7 @@ class Attachment {
     this.full = false,
     this.openedAt,
     this.sticker,
+    this.media,
   });
 
   final String id;
@@ -331,6 +332,13 @@ class Attachment {
 
   /// One of EPISTO's own stickers (drawn by the app, no file), by name.
   final String? sticker;
+
+  /// With a server: the uploaded file's id (GET /v1/media/<id>). [file] is
+  /// then this phone's copy, if it has one; it never travels in a message.
+  final String? media;
+
+  /// Came through the server (and may still need downloading).
+  bool get isRemote => media != null && media!.isNotEmpty;
 
   bool get isVisual => kind == 'photo' || kind == 'video';
   bool get isSticker => kind == 'sticker';
@@ -358,6 +366,7 @@ class Attachment {
         if (full) 'full': true,
         if (openedAt != null) 'openedAt': openedAt!.millisecondsSinceEpoch,
         if (sticker != null) 'stk': sticker,
+        if (media != null) 'mid': media,
       };
 
   factory Attachment.fromJson(Object? raw) {
@@ -378,10 +387,11 @@ class Attachment {
       full: jBool(j['full']),
       openedAt: jTimeN(j['openedAt']),
       sticker: jStrN(j['stk']),
+      media: jStrN(j['mid']),
     );
   }
 
-  Attachment copyWith({String? file, int? size, int? width, int? height, DateTime? openedAt}) => Attachment(
+  Attachment copyWith({String? file, int? size, int? width, int? height, DateTime? openedAt, String? media}) => Attachment(
         id: id,
         kind: kind,
         file: file ?? this.file,
@@ -396,6 +406,7 @@ class Attachment {
         full: full,
         openedAt: openedAt ?? this.openedAt,
         sticker: sticker,
+        media: media ?? this.media,
       );
 }
 

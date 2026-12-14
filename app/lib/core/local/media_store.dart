@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -28,10 +29,132 @@ class MediaStore {
   /// Longest side of a photo sent in standard quality.
   static const standardSide = 1600;
 
-  static Future<MediaStore> open() async => MediaStore(await getApplicationDocumentsDirectory());
+  static Future<MediaStore> open() async {
+    final store = MediaStore(await getApplicationDocumentsDirectory());
+    await store._loadRemote();
+    return store;
+  }
 
-  File fileOf(String path) => File(p.isAbsolute(path) ? path : p.join(root.path, path));
-  File fileFor(Attachment a) => fileOf(a.file);
+  String get _mediaDir => p.join(root.path, 'media');
+
+  /// A file under EPISTO's media folder, or a draft in the temporary folder
+  /// (what the camera and pickers return). Any other path — a message
+  /// could carry one — resolves to a file that does not exist.
+  File fileOf(String path) {
+    final full = p.normalize(p.isAbsolute(path) ? path : p.join(root.path, path));
+    if (p.isWithin(_mediaDir, full)) return File(full);
+    if (p.isAbsolute(path)) {
+      for (final drafts in [Directory.systemTemp.path, p.join(root.parent.path, 'cache')]) {
+        if (p.isWithin(p.normalize(drafts), full)) return File(full);
+      }
+    }
+    return File(p.join(_mediaDir, '.unavailable'));
+  }
+
+  File fileFor(Attachment a) {
+    if (a.isRemote) {
+      final id = safeId(a.media!);
+      return fileOf(_remote[id] ?? remotePath(a));
+    }
+    return fileOf(a.file);
+  }
+
+  // ── Files that came through a server ────────────────────────────────────
+  // Received attachments are downloaded to media/<folder>/r_<media id>.<ext>.
+  // Your own uploads stay where they were saved; remote.json maps their media
+  // id to that file, and lists view-once media already opened here.
+  final Map<String, String> _remote = {};
+  final Set<String> _opened = {};
+
+  /// Media ids are server-made; anything else is stripped.
+  static String safeId(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+
+  String remotePath(Attachment a) {
+    final folder = folders[a.kind] ?? 'files';
+    final ext = extensionOf(a.name).replaceAll(RegExp(r'[^a-z0-9]'), '');
+    return p.join('media', folder, 'r_${safeId(a.media ?? '')}${ext.isEmpty ? '' : '.$ext'}');
+  }
+
+  File get _remoteIndex => File(p.join(_mediaDir, 'remote.json'));
+
+  Future<void> _loadRemote() async {
+    try {
+      final f = _remoteIndex;
+      if (!await f.exists()) return;
+      final j = jMap(jsonDecode(await f.readAsString()));
+      jMap(j['files']).forEach((k, v) => _remote[k] = jStr(v));
+      _opened.addAll(jStrList(j['opened']));
+    } catch (_) {
+      // A damaged index only means re-downloading.
+    }
+  }
+
+  Future<void> _saveRemote() async {
+    await Directory(_mediaDir).create(recursive: true);
+    await _remoteIndex.writeAsString(jsonEncode({'files': _remote, 'opened': _opened.toList()}), flush: true);
+  }
+
+  /// Your own upload [a] is now on the server as [mediaId].
+  Future<void> linkUpload(String mediaId, Attachment a) async {
+    if (a.file.isEmpty) return;
+    _remote[safeId(mediaId)] = a.file;
+    await _saveRemote();
+  }
+
+  /// Where a downloaded copy of [a] goes; its folder exists afterwards.
+  Future<File> downloadTarget(Attachment a) async {
+    final f = fileOf(remotePath(a));
+    await f.parent.create(recursive: true);
+    return f;
+  }
+
+  bool wasOpened(String mediaId) => _opened.contains(safeId(mediaId));
+
+  /// A view-once photo or video was opened: its copy here is deleted and it
+  /// is never downloaded again.
+  Future<void> markOpened(Attachment a) async {
+    if (!a.isRemote) return;
+    final id = safeId(a.media!);
+    _opened.add(id);
+    final own = _remote.remove(id);
+    if (own != null) await delete(own);
+    await delete(remotePath(a));
+    await _saveRemote();
+  }
+
+  // ── Your stickers, with a server (on this phone only) ──────────────────
+  File get _shelfFile => File(p.join(_mediaDir, 'stickers', 'shelf.json'));
+
+  Future<List<Sticker>> shelf() async {
+    try {
+      final f = _shelfFile;
+      if (!await f.exists()) return const [];
+      return jList(jsonDecode(await f.readAsString())).map(Sticker.fromJson).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _saveShelf(List<Sticker> list) async {
+    await _shelfFile.parent.create(recursive: true);
+    await _shelfFile.writeAsString(jsonEncode([for (final s in list) s.toJson()]), flush: true);
+  }
+
+  Future<Sticker> addToShelf(Uint8List png) async {
+    final rel = await saveSticker(png);
+    final sticker = Sticker(id: newId(), file: rel, createdAt: DateTime.now());
+    await _saveShelf([sticker, ...await shelf()]);
+    return sticker;
+  }
+
+  Future<void> removeFromShelf(String id) async {
+    final list = await shelf();
+    final gone = list.where((s) => s.id == id).toList();
+    await _saveShelf(list.where((s) => s.id != id).toList());
+    for (final s in gone) {
+      await delete(s.file);
+    }
+  }
 
   Future<bool> exists(Attachment a) => fileFor(a).exists();
 

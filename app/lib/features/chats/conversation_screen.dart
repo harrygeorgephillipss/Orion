@@ -402,9 +402,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
         content: Text(
           _repo.isLocal
               ? 'EPISTO is running on this phone only. The people here are samples: messages, photos, voice messages and files stay on this phone and are never sent.'
-              : 'This development build sends messages in a labelled development envelope that the server can technically read. '
-                  'End-to-end encryption (MLS) is designed and the server side is built, but the app does not use it yet. '
-                  'Production servers refuse these messages. See docs/SECURITY.md.',
+              : 'Messages, photos, voice messages and files travel to your EPISTO server over an encrypted connection (HTTPS), '
+                  'but they are not end-to-end encrypted yet: whoever runs the server can read them. '
+                  'End-to-end encryption (MLS) is designed and the server side is built; the app does not use it yet. '
+                  'Attachments stay on the server for 30 days. See docs/SECURITY.md.',
         ),
         actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('OK'))],
       ),
@@ -644,6 +645,22 @@ class _ConversationScreenState extends State<ConversationScreen> {
     await _sendPending(_bodyFor('sticker', a));
   }
 
+  /// This phone's copy of [a] (downloaded first when it came through the server).
+  Future<File?> _fileOf(Attachment a) async {
+    final media = _media;
+    if (media == null) return null;
+    final f = media.fileFor(a);
+    if (await f.exists()) return f;
+    try {
+      final got = await _repo.ensureMedia(a);
+      if (got == null && mounted) showToast(context, 'This file is no longer available.');
+      return got;
+    } catch (e) {
+      if (mounted) showToast(context, describeError(e));
+      return null;
+    }
+  }
+
   Future<void> _saveToMyStickers(File file) async {
     try {
       await _repo.addSticker(await file.readAsBytes());
@@ -754,9 +771,19 @@ class _ConversationScreenState extends State<ConversationScreen> {
       }
     }
     if (a.isBuiltinSticker) return;
-    final file = media.fileFor(a);
+    var file = media.fileFor(a);
+    if (!await file.exists() && a.isRemote) {
+      if (mounted) showToast(context, a.size > 0 ? 'Downloading ${formatBytes(a.size)}…' : 'Downloading…');
+      try {
+        file = await _repo.ensureMedia(a) ?? file;
+      } catch (e) {
+        if (mounted) showToast(context, describeError(e));
+        return;
+      }
+      if (mounted) setState(() {});
+    }
     if (!await file.exists()) {
-      if (mounted) showToast(context, 'This file is no longer on this phone.');
+      if (mounted) showToast(context, a.isRemote && a.viewOnce ? 'Already opened' : 'This file is no longer on this phone.');
       return;
     }
     if (!mounted) return;
@@ -859,9 +886,10 @@ class _ConversationScreenState extends State<ConversationScreen> {
               ListTile(
                 leading: const Icon(Icons.add_reaction_outlined),
                 title: const Text('Save to my stickers'),
-                onTap: () {
+                onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  _saveToMyStickers(_media!.fileFor(m.body.attachment!));
+                  final f = await _fileOf(m.body.attachment!);
+                  if (f != null) await _saveToMyStickers(f);
                 },
               ),
             if (!m.deleted &&
@@ -876,7 +904,8 @@ class _ConversationScreenState extends State<ConversationScreen> {
                 onTap: () async {
                   Navigator.of(sheetContext).pop();
                   try {
-                    await shareFile(_media!.fileFor(m.body.attachment!), m.body.attachment!);
+                    final f = await _fileOf(m.body.attachment!);
+                    if (f != null) await shareFile(f, m.body.attachment!);
                   } catch (e) {
                     if (mounted) showToast(context, 'Could not share: ${describeError(e)}');
                   }
@@ -889,7 +918,9 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   Navigator.of(sheetContext).pop();
                   try {
                     final a = m.body.attachment!;
-                    final ok = await saveCopy(_media!.fileFor(a), a.name);
+                    final f = await _fileOf(a);
+                    if (f == null) return;
+                    final ok = await saveCopy(f, a.name);
                     if (ok && mounted) showToast(context, 'Saved');
                   } catch (e) {
                     if (mounted) showToast(context, 'Could not save: ${describeError(e)}');
@@ -1017,6 +1048,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
         onRetry: () => _retry(m),
         onOpen: () => _open(m),
         media: _media,
+        fetch: _repo.ensureMedia,
         progress: _progress[m.clientMsgId],
         voice: _voice,
       ));
@@ -1083,7 +1115,7 @@ class _ConversationScreenState extends State<ConversationScreen> {
                     child: Center(
                       child: EpNotice(
                         icon: _repo.isLocal ? Icons.phonelink_lock_outlined : Icons.lock_open_rounded,
-                        text: _repo.isLocal ? 'On this phone · sample people · nothing\u00a0is\u00a0sent' : 'Not end-to-end encrypted yet (development build)',
+                        text: _repo.isLocal ? 'On this phone · sample people · nothing\u00a0is\u00a0sent' : 'Not end-to-end encrypted yet',
                         onTap: _showSecurityInfo,
                       ),
                     ),
@@ -1164,6 +1196,7 @@ class _Bubble extends StatelessWidget {
     required this.onRetry,
     required this.onOpen,
     required this.media,
+    required this.fetch,
     required this.progress,
     required this.voice,
     this.senderName,
@@ -1181,6 +1214,7 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onOpen;
   final MediaStore? media;
+  final Future<File?> Function(Attachment) fetch;
   final ValueNotifier<double>? progress;
   final VoicePlayback voice;
 
@@ -1251,20 +1285,25 @@ class _Bubble extends StatelessWidget {
         ),
       );
     } else if (a.isSticker) {
-      bubble = _StickerBubble(
-        a: a,
-        file: a.isBuiltinSticker ? null : media?.fileFor(a),
-        mine: mine,
-        quote: quote,
-        meta: metaRow(p.secondary, p.ink),
-      );
+      Widget sticker(File? file, bool loading) => _StickerBubble(
+            a: a,
+            file: file,
+            loading: loading,
+            mine: mine,
+            quote: quote,
+            meta: metaRow(p.secondary, p.ink),
+          );
+      bubble = a.isRemote && !a.isBuiltinSticker
+          ? _RemoteFile(a: a, file: media?.fileFor(a), fetch: fetch, builder: sticker)
+          : sticker(a.isBuiltinSticker ? null : media?.fileFor(a), false);
     } else if (a.viewOnce && a.isVisual) {
       bubble = _OnceBubble(a: a, mine: mine, bg: bg, fg: fg, meta: meta, radius: radius, saving: saving, progress: progress, quote: quote, metaRow: metaRow(meta, fg));
     } else if (a.isVisual) {
-      bubble = _VisualBubble(
+      Widget visual(File? file, bool loading) => _VisualBubble(
         message: message,
         a: a,
-        file: media?.fileFor(a),
+        file: file,
+        loading: loading,
         bg: bg,
         fg: fg,
         radius: radius,
@@ -1275,6 +1314,7 @@ class _Bubble extends StatelessWidget {
         metaRow: metaRow(meta, fg),
         overlayMeta: metaRow(const Color(0xD9FFFFFF), const Color(0xFFFFFFFF)),
       );
+      bubble = a.isRemote ? _RemoteFile(a: a, file: media?.fileFor(a), fetch: fetch, builder: visual) : visual(media?.fileFor(a), false);
     } else if (a.kind == 'voice') {
       bubble = _VoiceBubble(
         a: a,
@@ -1350,9 +1390,10 @@ class _Bubble extends StatelessWidget {
 
 /// A sticker: no bubble around it, the time underneath.
 class _StickerBubble extends StatelessWidget {
-  const _StickerBubble({required this.a, required this.file, required this.mine, required this.quote, required this.meta});
+  const _StickerBubble({required this.a, required this.file, required this.mine, required this.quote, required this.meta, this.loading = false});
   final Attachment a;
   final File? file;
+  final bool loading;
   final bool mine;
   final Widget? quote;
   final Widget meta;
@@ -1366,7 +1407,7 @@ class _StickerBubble extends StatelessWidget {
     if (a.isBuiltinSticker) {
       art = EpistoSticker(name: a.sticker!, size: side);
     } else if (file == null) {
-      art = const SizedBox.square(dimension: side);
+      art = SizedBox.square(dimension: side, child: loading ? const Center(child: _Spinner()) : null);
     } else {
       art = Image.file(
         file!,
@@ -1421,11 +1462,13 @@ class _VisualBubble extends StatelessWidget {
     required this.quote,
     required this.metaRow,
     required this.overlayMeta,
+    this.loading = false,
   });
 
   final ChatMessage message;
   final Attachment a;
   final File? file;
+  final bool loading;
   final Color bg;
   final Color fg;
   final BorderRadius radius;
@@ -1447,7 +1490,18 @@ class _VisualBubble extends StatelessWidget {
     final f = file;
     Widget visual;
     if (f == null) {
-      visual = Container(color: p.raised);
+      visual = Container(
+        color: p.raised,
+        alignment: Alignment.center,
+        child: loading
+            ? const _Spinner()
+            : a.isRemote
+                ? Column(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.download_rounded, color: p.secondary),
+                    if (a.size > 0) Text(formatBytes(a.size), style: EpType.meta.copyWith(color: p.secondary)),
+                  ])
+                : null,
+      );
     } else if (a.kind == 'photo') {
       visual = Image.file(
         f,
@@ -1523,6 +1577,80 @@ class _VisualBubble extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A server attachment's file on this phone, downloaded first when needed:
+/// photos and stickers straight away, videos up to 15 MB straight away,
+/// larger ones when tapped (the chat screen's _open).
+class _RemoteFile extends StatefulWidget {
+  const _RemoteFile({required this.a, required this.file, required this.fetch, required this.builder});
+  final Attachment a;
+  final File? file;
+  final Future<File?> Function(Attachment) fetch;
+  final Widget Function(File? file, bool loading) builder;
+
+  static const autoBytes = 15 * 1024 * 1024;
+
+  @override
+  State<_RemoteFile> createState() => _RemoteFileState();
+}
+
+class _RemoteFileState extends State<_RemoteFile> {
+  File? _file;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RemoteFile old) {
+    super.didUpdateWidget(old);
+    if (old.a.media != widget.a.media || old.file?.path != widget.file?.path || _file == null) _check();
+  }
+
+  void _check() {
+    final f = widget.file;
+    if (f != null && f.existsSync()) {
+      _file = f;
+      _loading = false;
+      return;
+    }
+    _file = null;
+    final auto = widget.a.kind != 'video' || widget.a.size <= _RemoteFile.autoBytes;
+    if (auto && !_loading) _fetch();
+  }
+
+  Future<void> _fetch() async {
+    _loading = true;
+    try {
+      final f = await widget.fetch(widget.a);
+      if (mounted) {
+        setState(() {
+          _file = f;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_file, _loading);
+}
+
+class _Spinner extends StatelessWidget {
+  const _Spinner();
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 22,
+        height: 22,
+        child: CircularProgressIndicator(strokeWidth: 2, color: EpPalette.of(context).secondary),
+      );
 }
 
 class _Missing extends StatelessWidget {

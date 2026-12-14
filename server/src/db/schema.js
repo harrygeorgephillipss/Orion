@@ -461,4 +461,15 @@ export const MIGRATIONS = [
   ALTER TABLE devices ADD COLUMN key_hash TEXT;
   CREATE UNIQUE INDEX devices_by_key ON devices(key_hash) WHERE key_hash IS NOT NULL;
   `,
+  // 3: view-once attachments. Each other member can download one once; the
+  // file is deleted when all of them have (jobs/retention.js).
+  `
+  ALTER TABLE media ADD COLUMN once INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE media_views (
+    media_id TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    viewed_at INTEGER NOT NULL,
+    PRIMARY KEY (media_id, account_id)
+  );
+  `,
 ];

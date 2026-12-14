@@ -95,6 +95,8 @@ export function registerMediaRoutes(router, { db, config, media: store }) {
       if (!circleId || !isCircleMember(db, circleId, ctx.auth.accountId)) refuse(notFound('Circle not found'));
     }
 
+    // View once: the server lets each other member download it one time.
+    const once = purpose === 'message' && ctx.query.get('once') === '1';
     const id = randomId();
     const { size, sha256 } = await store.save(ctx, id, {
       limit,
@@ -104,16 +106,20 @@ export function registerMediaRoutes(router, { db, config, media: store }) {
       },
     });
     db.run(
-      'INSERT INTO media (id, owner_id, purpose, conversation_id, circle_id, mime, size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      id, ctx.auth.accountId, purpose, conversationId, circleId, mime, size, sha256, ctx.now,
+      'INSERT INTO media (id, owner_id, purpose, conversation_id, circle_id, mime, size, sha256, created_at, once) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      id, ctx.auth.accountId, purpose, conversationId, circleId, mime, size, sha256, ctx.now, once ? 1 : 0,
     );
-    return { status: 201, body: { media: { id, purpose, mime, size, sha256 } } };
+    return { status: 201, body: { media: { id, purpose, mime, size, sha256, once } } };
   }, { raw: true, rate: { key: 'upload', limit: 120, windowMs: 3_600_000, by: 'account' } });
 
   router.get('/v1/media/:id', async (ctx) => {
     const media = db.one('SELECT * FROM media WHERE id = ?', ctx.params.id);
     if (!media || !canAccessMedia(db, ctx.auth.accountId, media, ctx.now)) throw notFound('Media not found');
     if (!store.exists(media.id)) throw notFound('Media not found');
+    if (media.once && media.owner_id !== ctx.auth.accountId) {
+      const first = db.run('INSERT OR IGNORE INTO media_views (media_id, account_id, viewed_at) VALUES (?, ?, ?)', media.id, ctx.auth.accountId, ctx.now);
+      if (!first.changes) throw new ApiError(410, 'view_once_used', 'This view-once file was already opened');
+    }
     const inline = media.mime.startsWith('image/') || media.mime.startsWith('video/');
     return store.send(ctx, media.id, {
       'Content-Type': media.mime,

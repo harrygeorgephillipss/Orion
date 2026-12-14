@@ -304,7 +304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: Text(
               local
                   ? 'Nothing is sent: the people here are samples, so messages never leave this phone.'
-                  : 'Not end-to-end encrypted yet. This development build uses a labelled development envelope; MLS encryption is the next milestone.',
+                  : 'Not end-to-end encrypted yet: messages and attachments travel encrypted (HTTPS), but whoever runs your server can read them. MLS encryption is the next milestone.',
               style: EpType.footnote.copyWith(color: p.secondary),
             ),
           ),

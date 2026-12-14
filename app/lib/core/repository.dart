@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -22,9 +23,13 @@ abstract class Repository {
   /// The image for a Story's or avatar's media id, or null when there is none.
   ImageProvider? mediaImage(String mediaId);
 
-  /// Where attachments are kept. Null when attachments are not available
-  /// (with a server they need encrypted media upload, which is not built yet).
+  /// Where attachments are kept on this phone (null only in tests without
+  /// storage). With a server it holds your uploads and downloaded copies.
   MediaStore? get media;
+
+  /// This phone's copy of an attachment; with a server, downloads it first.
+  /// Null when it isn't available (deleted, or a view-once already opened).
+  Future<File?> ensureMedia(Attachment a);
 
   // ── Me & profile ──────────────────────────────────────────────────────
   Future<Me> me();

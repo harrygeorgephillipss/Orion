@@ -145,7 +145,13 @@ class AppState extends ChangeNotifier {
     final api = ApiClient(baseUrl: server, token: token);
     try {
       final m = Me.fromJson(await api.get('/v1/me'));
-      await _replaceRepo(ApiRepository(api: api, me: m, passkeysService: passkeys)..start());
+      MediaStore? media;
+      try {
+        media = await _openMedia();
+      } catch (e) {
+        debugPrint('EPISTO: attachments unavailable, no storage: $e');
+      }
+      await _replaceRepo(ApiRepository(api: api, me: m, passkeysService: passkeys, media: media)..start());
       me = m;
       problem = null;
       _set(m.scope == 'recovery' ? AuthStatus.recovery : AuthStatus.signedIn);
