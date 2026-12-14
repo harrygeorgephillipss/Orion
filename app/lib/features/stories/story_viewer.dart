@@ -465,15 +465,15 @@ class _StoryViewerScreenState extends State<StoryViewerScreen> with TickerProvid
         final size = MediaQuery.sizeOf(context);
         final y = math.max(0.0, _pull.value);
         final x = _side.value;
-        final scale = 1 - math.min(0.22, y / size.height * 0.45);
+        final scale = 1.0 - math.min(0.22, y / size.height * 0.45);
         final radius = math.min(32.0, y / 5);
         // Pulled down, the screen it came from shows behind it, dimmed less
         // the further it goes.
-        final behind = y > 0 ? (dark ? 0.59 : 0.22) * (1 - math.min(1.0, y / (size.height * 0.55))) : 1.0;
+        final behind = y > 0 ? (dark ? 0.59 : 0.22) * (1.0 - math.min(1.0, y / (size.height * 0.55))) : 1.0;
         return ColoredBox(
           color: Color.fromRGBO(0, 0, 0, behind),
           child: Opacity(
-            opacity: (1 - math.min(0.6, x.abs() / (size.width * 1.6))).clamp(0.0, 1.0),
+            opacity: (1.0 - math.min(0.6, x.abs() / (size.width * 1.6))).clamp(0.0, 1.0),
             child: Transform.translate(
               offset: Offset(x * 0.6, y * 0.85),
               child: Transform.scale(

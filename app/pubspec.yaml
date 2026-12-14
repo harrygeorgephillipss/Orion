@@ -35,7 +35,11 @@ dependencies:
   image: ">=4.2.0 <5.0.0"
   flutter_local_notifications: ">=19.0.0 <20.0.0"
   # Periodic check for new messages while EPISTO is closed (no push service).
-  workmanager: ">=0.8.0 <0.10.0"
+  # Pinned with two of its parts: newer ones need Flutter 3.38, and the
+  # platform interface 0.9.4 no longer fits workmanager_apple 0.9.4.
+  workmanager: "0.9.2"
+  workmanager_platform_interface: "0.9.3"
+  workmanager_android: "0.9.2"
   # App lock: the PIN's salted PBKDF2-HMAC-SHA256 hash, and the phone's
   # fingerprint prompt (Android BiometricPrompt). local_auth 3 and
   # local_auth_android 1.0.53+ need a newer Flutter than 3.32.

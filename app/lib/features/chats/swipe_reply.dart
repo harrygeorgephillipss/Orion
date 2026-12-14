@@ -59,6 +59,10 @@ class _SwipeToReplyState extends State<SwipeToReply> with SingleTickerProviderSt
     }
   }
 
+  void _end(DragEndDetails d) => _release();
+
+  void _cancel() => _release(cancelled: true);
+
   void _release({bool cancelled = false}) {
     final reply = !cancelled && _x.value >= _reach;
     _from = _x.value;
@@ -78,8 +82,8 @@ class _SwipeToReplyState extends State<SwipeToReply> with SingleTickerProviderSt
           (r) => r
             ..onStart = _start
             ..onUpdate = _update
-            ..onEnd = (_) => _release()
-            ..onCancel = () => _release(cancelled: true),
+            ..onEnd = _end
+            ..onCancel = _cancel,
         ),
       },
       child: ValueListenableBuilder<double>(
