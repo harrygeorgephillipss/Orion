@@ -40,6 +40,26 @@ class MemorySession extends SessionStore {
   }
 
   @override
+  Future<String?> deviceKey() async => values['deviceKey'];
+
+  @override
+  Future<void> setDeviceKey(String? key) async {
+    if (key == null) {
+      values.remove('deviceKey');
+    } else {
+      values['deviceKey'] = key;
+    }
+  }
+
+  @override
+  Future<void> forgetDevice() async {
+    values
+      ..remove('token')
+      ..remove('deviceKey')
+      ..remove('device');
+  }
+
+  @override
   Future<void> setServer(String url) async {
     values['server'] = url;
   }
