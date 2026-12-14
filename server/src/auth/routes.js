@@ -13,8 +13,8 @@ import { str } from '../lib/validate.js';
 const RECOVERY_CODE_COUNT = 10;
 const RECOVERY_SESSION_MS = 15 * 60_000;
 
-const AUTH_RATE = { key: 'auth', limit: 20, windowMs: 60_000, by: 'ip' };
-const REGISTER_RATE = { key: 'register', limit: 10, windowMs: 3_600_000, by: 'ip' };
+export const AUTH_RATE = { key: 'auth', limit: 20, windowMs: 60_000, by: 'ip' };
+export const REGISTER_RATE = { key: 'register', limit: 10, windowMs: 3_600_000, by: 'ip' };
 const RECOVERY_RATE = { key: 'recovery', limit: 5, windowMs: 3_600_000, by: 'ip' };
 
 export function usernameAvailability(db, input, { forAccountId = null, now }) {
@@ -33,7 +33,7 @@ export function usernameAvailability(db, input, { forAccountId = null, now }) {
   return { username, available: true, reason: null };
 }
 
-function issueRecoveryCodes(db, accountId, now) {
+export function issueRecoveryCodes(db, accountId, now) {
   db.run('DELETE FROM recovery_codes WHERE account_id = ?', accountId);
   const codes = [];
   for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
@@ -65,13 +65,25 @@ function consumeChallenge(db, challenge, kind, now) {
   });
 }
 
+function webAuthnError(e) {
+  if (e instanceof WebAuthnError) return new ApiError(400, e.code, e.message);
+  if (e.code === 'bad_encoding' || e.code === 'bad_cbor') return new ApiError(400, 'bad_credential', e.message);
+  return e;
+}
+
 function wrapWebAuthn(fn) {
   try {
     return fn();
   } catch (e) {
-    if (e instanceof WebAuthnError) throw new ApiError(400, e.code, e.message);
-    if (e.code === 'bad_encoding' || e.code === 'bad_cbor') throw new ApiError(400, 'bad_credential', e.message);
-    throw e;
+    throw webAuthnError(e);
+  }
+}
+
+async function wrapWebAuthnAsync(fn) {
+  try {
+    return await fn();
+  } catch (e) {
+    throw webAuthnError(e);
   }
 }
 
@@ -82,6 +94,21 @@ function storeCredential(db, accountId, result, name, now) {
     result.credentialId, accountId, JSON.stringify(result.publicKeyJwk), result.alg, result.signCount,
     JSON.stringify(result.transports), result.aaguid, result.backupEligible, result.backupState, name, now,
   );
+}
+
+/** Inserts a new account with its defaults; returns its id. Call inside db.tx. */
+export function createAccount(db, { username, displayName, userHandle, now }) {
+  const accountId = randomId();
+  let epistoId = newEpistoId();
+  while (db.one('SELECT 1 FROM accounts WHERE episto_id = ?', epistoId)) epistoId = newEpistoId();
+  db.run(
+    `INSERT INTO accounts (id, episto_id, username, username_skeleton, display_name, webauthn_user_handle, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    accountId, epistoId, username, usernameSkeleton(username), displayName, userHandle, now,
+  );
+  db.run('INSERT INTO privacy (account_id) VALUES (?)', accountId);
+  db.run("INSERT INTO audience_lists (id, owner_id, kind, name, created_at) VALUES (?, ?, 'close_friends', 'Close Friends', ?)", randomId(), accountId, now);
+  return accountId;
 }
 
 export function accountSummary(db, accountId) {
@@ -122,11 +149,11 @@ export function registerAuthRoutes(router, { db, config, hub }) {
     };
   }, { auth: false, rate: REGISTER_RATE });
 
-  router.post('/v1/auth/register/verify', (ctx) => {
+  router.post('/v1/auth/register/verify', async (ctx) => {
     const credential = ctx.body?.credential;
     const claimed = wrapWebAuthn(() => peekAssertion(credential)).challenge;
     const ch = consumeChallenge(db, claimed, 'register', ctx.now);
-    const result = wrapWebAuthn(() => verifyRegistration({ credential, challenge: ch.challenge, origins: config.origins, rpId: config.rpId }));
+    const result = await wrapWebAuthnAsync(() => verifyRegistration({ credential, challenge: ch.challenge, origins: config.origins, rpId: config.rpId }));
     const { username, displayName, userHandle } = ch.payload;
 
     return db.tx(() => {
@@ -134,16 +161,7 @@ export function registerAuthRoutes(router, { db, config, hub }) {
       if (!check.available) throw conflict('username_unavailable', 'That username was just taken', { reason: check.reason });
       if (db.one('SELECT 1 FROM credentials WHERE id = ?', result.credentialId)) throw conflict('credential_exists', 'Passkey already registered');
 
-      const accountId = randomId();
-      let epistoId = newEpistoId();
-      while (db.one('SELECT 1 FROM accounts WHERE episto_id = ?', epistoId)) epistoId = newEpistoId();
-      db.run(
-        `INSERT INTO accounts (id, episto_id, username, username_skeleton, display_name, webauthn_user_handle, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        accountId, epistoId, username, usernameSkeleton(username), displayName, userHandle, ctx.now,
-      );
-      db.run('INSERT INTO privacy (account_id) VALUES (?)', accountId);
-      db.run("INSERT INTO audience_lists (id, owner_id, kind, name, created_at) VALUES (?, ?, 'close_friends', 'Close Friends', ?)", randomId(), accountId, ctx.now);
+      const accountId = createAccount(db, { username, displayName, userHandle, now: ctx.now });
       storeCredential(db, accountId, result, str(ctx.body, 'passkeyName', { optional: true, max: 40 }) || 'Passkey', ctx.now);
       const deviceId = createDevice(db, { accountId, name: ctx.body?.deviceName, platform: ctx.body?.platform, now: ctx.now });
       const session = createSession(db, { accountId, deviceId, ttlMs: config.sessionTtlMs, now: ctx.now });
@@ -162,7 +180,7 @@ export function registerAuthRoutes(router, { db, config, hub }) {
     return { publicKey: requestOptions({ rpId: config.rpId, challenge }) };
   }, { auth: false, rate: AUTH_RATE });
 
-  router.post('/v1/auth/login/verify', (ctx) => {
+  router.post('/v1/auth/login/verify', async (ctx) => {
     const credential = ctx.body?.credential;
     const peek = wrapWebAuthn(() => peekAssertion(credential));
     const ch = consumeChallenge(db, peek.challenge, 'login', ctx.now);
@@ -171,7 +189,7 @@ export function registerAuthRoutes(router, { db, config, hub }) {
     const account = db.one('SELECT * FROM accounts WHERE id = ?', stored.account_id);
     let result;
     try {
-      result = wrapWebAuthn(() => verifyAuthentication({
+      result = await wrapWebAuthnAsync(() => verifyAuthentication({
         credential, challenge: ch.challenge, origins: config.origins, rpId: config.rpId, stored, expectedUserHandle: account.webauthn_user_handle,
       }));
     } catch (e) {
@@ -179,6 +197,13 @@ export function registerAuthRoutes(router, { db, config, hub }) {
       throw e;
     }
     return db.tx(() => {
+      // Verification awaited Web Crypto, so check again that nothing changed
+      // meanwhile (the passkey removed, or a second sign-in with the same counter).
+      const current = db.one('SELECT sign_count FROM credentials WHERE id = ?', stored.id);
+      if (!current) throw unauthorized('This passkey is not registered with EPISTO');
+      if ((result.signCount !== 0 || current.sign_count !== 0) && result.signCount <= current.sign_count) {
+        throw new ApiError(400, 'counter_regression', 'signature counter did not increase');
+      }
       db.run('UPDATE credentials SET sign_count = ?, backup_state = ?, last_used_at = ? WHERE id = ?', result.signCount, result.backupState, ctx.now, stored.id);
       let deviceId = typeof ctx.body?.deviceId === 'string' ? ctx.body.deviceId : null;
       if (deviceId && !db.one('SELECT 1 FROM devices WHERE id = ? AND account_id = ? AND revoked_at IS NULL', deviceId, account.id)) deviceId = null;
@@ -211,12 +236,12 @@ export function registerAuthRoutes(router, { db, config, hub }) {
     };
   }, { auth: 'any', rate: AUTH_RATE });
 
-  router.post('/v1/auth/passkeys/verify', (ctx) => {
+  router.post('/v1/auth/passkeys/verify', async (ctx) => {
     const credential = ctx.body?.credential;
     const claimed = wrapWebAuthn(() => peekAssertion(credential)).challenge;
     const ch = consumeChallenge(db, claimed, 'add_passkey', ctx.now);
     if (ch.account_id !== ctx.auth.accountId) throw forbidden('Challenge belongs to another account');
-    const result = wrapWebAuthn(() => verifyRegistration({ credential, challenge: ch.challenge, origins: config.origins, rpId: config.rpId }));
+    const result = await wrapWebAuthnAsync(() => verifyRegistration({ credential, challenge: ch.challenge, origins: config.origins, rpId: config.rpId }));
     return db.tx(() => {
       if (db.one('SELECT 1 FROM credentials WHERE id = ?', result.credentialId)) throw conflict('credential_exists', 'Passkey already registered');
       storeCredential(db, ctx.auth.accountId, result, str(ctx.body, 'name', { optional: true, max: 40 }) || 'Passkey', ctx.now);

@@ -2,11 +2,10 @@
 // for shared profile links ("/u/<username>"). No scripts, no account data —
 // a landing page never says whether an account exists, so it can't be used
 // to probe for people from the open web.
-import fs from 'node:fs';
 import { USERNAME_RE, normalizeUsername } from '../lib/usernames.js';
 import { normalizeEpistoId } from '../lib/security.js';
 
-const VERSION = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+import { VERSION } from '../version.js';
 
 const HTML_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
@@ -55,10 +54,8 @@ function page(title, inner) {
 <body><main>${MARK}${inner}</main></body></html>`;
 }
 
-function sendHtml(ctx, status, html) {
-  ctx.res.writeHead(status, { ...HTML_HEADERS, 'Content-Length': Buffer.byteLength(html) });
-  ctx.res.end(html);
-  return { __streamed: true };
+function sendHtml(_ctx, status, html) {
+  return { status, html, headers: HTML_HEADERS };
 }
 
 /** Accepts "harry", "@harry" or an Episto ID; returns the canonical handle or null. */

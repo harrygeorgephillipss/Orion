@@ -1,12 +1,11 @@
 // Server-side retention. Expiry is enforced here (and in every query), not
 // merely hidden by clients.
-import { deleteMediaFile } from '../features/media.js';
 import { endCall, RING_TIMEOUT_MS } from '../features/calls.js';
 
 const DAY = 86_400_000;
 export const MESSAGE_MEDIA_RETENTION_MS = 30 * DAY;
 
-export function runRetention({ db, hub, config, now }) {
+export function runRetention({ db, hub, media, now }) {
   const t = now();
   const stats = {};
 
@@ -28,7 +27,7 @@ export function runRetention({ db, hub, config, now }) {
     db.run('DELETE FROM stories WHERE id = ?', s.id);
     if (s.media_id && !db.one('SELECT 1 FROM stories WHERE media_id = ?', s.media_id)) {
       db.run('DELETE FROM media WHERE id = ?', s.media_id);
-      deleteMediaFile(config, s.media_id);
+      media.remove(s.media_id);
     }
   }
   stats.storiesPurged = stories.length;
@@ -37,7 +36,7 @@ export function runRetention({ db, hub, config, now }) {
   const oldMedia = db.all("SELECT id FROM media WHERE purpose = 'message' AND created_at <= ? LIMIT 5000", t - MESSAGE_MEDIA_RETENTION_MS);
   for (const m of oldMedia) {
     db.run('DELETE FROM media WHERE id = ?', m.id);
-    deleteMediaFile(config, m.id);
+    media.remove(m.id);
   }
   stats.attachmentsPurged = oldMedia.length;
 

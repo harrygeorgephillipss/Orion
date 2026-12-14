@@ -7,7 +7,11 @@ export function createLogger(level = 'info') {
   const emit = (lvl, msg, fields) => {
     if (LEVELS[lvl] < threshold) return;
     const line = JSON.stringify({ t: new Date().toISOString(), lvl, msg, ...fields });
-    (lvl === 'error' || lvl === 'warn' ? process.stderr : process.stdout).write(line + '\n');
+    // Node writes to stdout/stderr; the Cloudflare runtime collects console output.
+    const out = globalThis.process?.stdout?.write ? (lvl === 'error' || lvl === 'warn' ? process.stderr : process.stdout) : null;
+    if (out) out.write(line + '\n');
+    else if (lvl === 'error' || lvl === 'warn') console.error(line);
+    else console.log(line);
   };
   return {
     debug: (m, f) => emit('debug', m, f),

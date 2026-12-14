@@ -1,11 +1,10 @@
 // Data export and account deletion.
 import { usernameSkeleton } from '../lib/usernames.js';
 import { badRequest } from '../lib/errors.js';
-import { deleteMediaFile } from './media.js';
 
 const DELETED_USERNAME_HOLD_MS = 30 * 86_400_000;
 
-export function registerAccountRoutes(router, { db, hub, config }) {
+export function registerAccountRoutes(router, { db, hub, config, media }) {
   router.get('/v1/me/export', (ctx) => {
     const id = ctx.auth.accountId;
     const a = db.one('SELECT * FROM accounts WHERE id = ?', id);
@@ -75,7 +74,7 @@ export function registerAccountRoutes(router, { db, hub, config }) {
       }
       db.run('DELETE FROM accounts WHERE id = ?', id); // cascades to everything keyed by account
     });
-    for (const m of mediaIds) deleteMediaFile(config, m);
+    for (const m of mediaIds) media.remove(m);
     hub.disconnect({ accountId: id });
     return { deleted: true };
   }, { rate: { key: 'delete', limit: 3, windowMs: 3_600_000, by: 'account' } });

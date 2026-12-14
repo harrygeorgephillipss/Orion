@@ -159,24 +159,84 @@ export function coseToJwk(cose) {
   } else {
     fail('unsupported_alg', 'unsupported key type');
   }
-  try {
-    crypto.createPublicKey({ key: jwk, format: 'jwk' }); // validates the key (e.g. point on curve)
-  } catch {
-    fail('bad_public_key', 'public key failed validation');
-  }
   return { jwk, alg };
 }
 
-export function verifySignature(alg, jwk, data, signature) {
-  const key = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+// Signatures go through Web Crypto, which both Node and the Cloudflare
+// runtime provide in full.
+const subtle = globalThis.crypto.subtle;
+
+const IMPORT = {
+  [ALG_ES256]: { name: 'ECDSA', namedCurve: 'P-256' },
+  [ALG_RS256]: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+  [ALG_EDDSA]: { name: 'Ed25519' },
+};
+const VERIFY = {
+  [ALG_ES256]: { name: 'ECDSA', hash: 'SHA-256' },
+  [ALG_RS256]: { name: 'RSASSA-PKCS1-v1_5' },
+  [ALG_EDDSA]: { name: 'Ed25519' },
+};
+
+function importKey(alg, jwk) {
+  return subtle.importKey('jwk', { ...jwk, ext: true }, IMPORT[alg], false, ['verify']);
+}
+
+/** Checks the key can be used at all (e.g. that an EC point is on the curve). */
+export async function validatePublicKey(jwk, alg) {
   try {
-    if (alg === ALG_ES256) return crypto.verify('sha256', data, { key, dsaEncoding: 'der' }, signature);
-    if (alg === ALG_RS256) return crypto.verify('sha256', data, { key, padding: crypto.constants.RSA_PKCS1_PADDING }, signature);
-    if (alg === ALG_EDDSA) return crypto.verify(null, data, key, signature);
+    await importKey(alg, jwk);
+  } catch {
+    fail('bad_public_key', 'public key failed validation');
+  }
+}
+
+/**
+ * ECDSA signatures in WebAuthn are DER (SEQUENCE of two INTEGERs); Web Crypto
+ * wants r and s as two 32-byte numbers. Returns null for anything malformed.
+ */
+export function derToRawEcdsa(der) {
+  const b = Buffer.from(der);
+  let i = 0;
+  const len = () => {
+    let n = b[i++];
+    if (n & 0x80) {
+      const bytes = n & 0x7f;
+      if (bytes < 1 || bytes > 2) return -1;
+      n = 0;
+      for (let k = 0; k < bytes; k++) n = (n << 8) | b[i++];
+    }
+    return n;
+  };
+  if (b[i++] !== 0x30) return null;
+  const total = len();
+  if (total < 0 || i + total !== b.length) return null;
+  const out = Buffer.alloc(64);
+  for (let part = 0; part < 2; part++) {
+    if (b[i++] !== 0x02) return null;
+    const n = len();
+    if (n < 1 || n > 33 || i + n > b.length) return null;
+    let v = b.subarray(i, i + n);
+    i += n;
+    while (v.length > 1 && v[0] === 0) v = v.subarray(1);
+    if (v.length > 32) return null;
+    v.copy(out, part * 32 + (32 - v.length));
+  }
+  return i === b.length ? out : null;
+}
+
+export async function verifySignature(alg, jwk, data, signature) {
+  if (!IMPORT[alg]) return false;
+  try {
+    const key = await importKey(alg, jwk);
+    let sig = signature;
+    if (alg === ALG_ES256) {
+      sig = derToRawEcdsa(signature);
+      if (!sig) return false;
+    }
+    return await subtle.verify(VERIFY[alg], key, sig, data);
   } catch {
     return false;
   }
-  return false;
 }
 
 function checkClientData(clientData, { type, challenge, origins }) {
@@ -200,7 +260,7 @@ function checkAuthDataBasics(auth, rpId) {
  * Verifies a registration response. The caller has already looked up and
  * consumed the challenge (one-time) and passes it in.
  */
-export function verifyRegistration({ credential, challenge, origins, rpId }) {
+export async function verifyRegistration({ credential, challenge, origins, rpId }) {
   const c = normalizeCredential(credential);
   if (typeof c.attestationObject !== 'string') fail('bad_credential', 'attestationObject missing');
   const clientData = parseClientData(c.clientDataJSON);
@@ -222,6 +282,7 @@ export function verifyRegistration({ credential, challenge, origins, rpId }) {
   if (b64url(auth.credentialId) !== c.id) fail('bad_credential', 'credential id does not match authenticator data');
 
   const { jwk, alg } = coseToJwk(auth.credentialPublicKey);
+  await validatePublicKey(jwk, alg);
   return {
     credentialId: c.id,
     publicKeyJwk: jwk,
@@ -246,7 +307,7 @@ export function peekAssertion(credential) {
  * Verifies an authentication assertion against a stored credential row
  * ({ public_key_jwk, alg, sign_count, ... }).
  */
-export function verifyAuthentication({ credential, challenge, origins, rpId, stored, expectedUserHandle }) {
+export async function verifyAuthentication({ credential, challenge, origins, rpId, stored, expectedUserHandle }) {
   const c = normalizeCredential(credential);
   if (typeof c.authenticatorData !== 'string' || typeof c.signature !== 'string') fail('bad_credential', 'assertion fields missing');
   const clientData = parseClientData(c.clientDataJSON);
@@ -260,7 +321,7 @@ export function verifyAuthentication({ credential, challenge, origins, rpId, sto
 
   const signed = Buffer.concat([authBuf, crypto.createHash('sha256').update(clientData.raw).digest()]);
   const sig = fromB64url(c.signature, 'signature');
-  if (!verifySignature(stored.alg, JSON.parse(stored.public_key_jwk), signed, sig)) fail('bad_signature', 'signature verification failed');
+  if (!(await verifySignature(stored.alg, JSON.parse(stored.public_key_jwk), signed, sig))) fail('bad_signature', 'signature verification failed');
 
   // Signature counter: synced passkeys report 0. A non-increasing non-zero
   // counter suggests a cloned authenticator.

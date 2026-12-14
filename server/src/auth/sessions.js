@@ -24,7 +24,7 @@ export function authenticateToken(db, token, now) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
   const row = db.one(
     `SELECT s.id, s.account_id, s.device_id, s.scope, s.expires_at, s.last_seen_at
-       FROM sessions s JOIN devices d ON d.id = s.device_id
+       FROM sessions s JOIN devices d ON d.id = s.device_id JOIN accounts a ON a.id = s.account_id
       WHERE s.token_hash = ? AND s.revoked_at IS NULL AND d.revoked_at IS NULL`,
     sha256b64url(token),
   );

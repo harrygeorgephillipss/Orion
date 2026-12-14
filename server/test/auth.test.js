@@ -180,7 +180,7 @@ describe('passkey registration and sign-in', () => {
     assert.equal(opts.status, 409);
     assert.equal(opts.body.error.details.reason, 'held');
     srv.advance(15 * 86_400_000);
-    srv.retention();
+    await srv.retention();
     const later = await call(srv.base, 'POST', '/v1/auth/register/options', { body: { username: 'original', displayName: 'New person' } });
     assert.equal(later.status, 200, 'released after the hold period');
   });

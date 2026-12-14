@@ -1,4 +1,5 @@
-// Schema migrations, applied in order and tracked with PRAGMA user_version.
+// Schema migrations, applied in order. Node tracks them with PRAGMA
+// user_version; the Cloudflare Durable Object, which can't, with a _meta row.
 // All timestamps are milliseconds since the Unix epoch.
 
 export const MIGRATIONS = [
@@ -454,5 +455,10 @@ export const MIGRATIONS = [
     created_at INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'open'
   );
+  `,
+  // 2: device keys (see auth/device-keys.js). Only the SHA-256 is stored.
+  `
+  ALTER TABLE devices ADD COLUMN key_hash TEXT;
+  CREATE UNIQUE INDEX devices_by_key ON devices(key_hash) WHERE key_hash IS NOT NULL;
   `,
 ];

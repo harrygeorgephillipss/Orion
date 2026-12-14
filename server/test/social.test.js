@@ -107,7 +107,7 @@ describe('Stories: server-side audiences and expiry', () => {
     assert.equal((await stranger.get(`/v1/highlights/${hl.body.highlight.id}`)).body.stories.length, 0, 'audience still applies');
 
     srv.advance(24 * 3_600_000);
-    const stats = srv.retention();
+    const stats = await srv.retention();
     assert.ok(stats.storiesPurged >= 1);
     assert.equal((await owner.get(`/v1/stories/${gone.id}`)).status, 404, 'non-archived stories are deleted');
     const archive = await owner.get('/v1/stories/archive');

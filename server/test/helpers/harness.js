@@ -1,5 +1,11 @@
 // Test harness: boots a real server on an ephemeral port with an in-memory
 // database and a controllable clock.
+//
+// With EPISTO_TEST_WORKER_URL set (e.g. http://127.0.0.1:8787, a local
+// `wrangler dev` with EPISTO_TEST_MODE=true), the same tests run against the
+// Cloudflare build instead: each startServer() gets its own fresh Durable
+// Object, and the clock and retention go through test-only hooks.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +15,51 @@ import { createLogger } from '../../src/lib/logger.js';
 import { runRetention } from '../../src/jobs/retention.js';
 import { SoftAuthenticator } from './softauthn.js';
 
+export const WORKER_URL = process.env.EPISTO_TEST_WORKER_URL || '';
+export const workerMode = !!WORKER_URL;
+
+// Clock changes are sent to the Worker in order, before the next request.
+const pending = new Map();
+const flush = (base) => pending.get(base) || Promise.resolve();
+const enqueue = (base, fn) => pending.set(base, flush(base).then(fn));
+
+async function startWorkerServer(overrides) {
+  const name = `s${Date.now().toString(36)}${crypto.randomBytes(4).toString('hex')}`;
+  const base = `${WORKER_URL}/__t/${name}`;
+  const config = {
+    rpId: 'localhost',
+    origins: ['http://localhost', 'android:apk-key-hash:TEST'],
+    publicUrl: 'https://episto.test',
+    allowDevPlaintext: true,
+    rateLimitScale: 100,
+    ...overrides,
+  };
+  const hook = async (p, body = {}) => {
+    const res = await fetch(`${base}/__test/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error(`test hook ${p}: ${res.status} ${await res.text()}`);
+    return res.json();
+  };
+  const started = await hook('start', { config });
+  const clock = { t: started.t };
+  return {
+    base,
+    clock,
+    worker: true,
+    advance(ms) {
+      clock.t += ms;
+      enqueue(base, () => hook('advance', { ms }));
+    },
+    async retention() {
+      await flush(base);
+      return hook('retention');
+    },
+    info() { return hook('info'); },
+    async close() { await flush(base); },
+  };
+}
+
 export async function startServer(overrides = {}) {
+  if (workerMode) return startWorkerServer(overrides);
   const clock = { t: Date.UTC(2026, 11, 8, 12, 0, 0) };
   const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'episto-media-'));
   const config = loadConfig({}, {
@@ -40,6 +90,7 @@ export async function startServer(overrides = {}) {
 }
 
 export async function call(base, method, p, { token, body, headers = {}, raw } = {}) {
+  await flush(base);
   const res = await fetch(base + p, {
     method,
     headers: {
@@ -77,6 +128,20 @@ export async function register(srv, username, { displayName, authenticator = new
   const res = await call(srv.base, 'POST', '/v1/auth/register/verify', { body: { credential, deviceName: `${username}-phone`, platform: 'android' } });
   if (res.status !== 201) throw new Error(`verify failed: ${JSON.stringify(res.body)}`);
   return new User(srv, { ...res.body, authenticator });
+}
+
+/** A fresh device key: 32 random bytes, base64url (what the app makes). */
+export const newDeviceKey = () => crypto.randomBytes(32).toString('base64url');
+
+/** Signs up without a passkey, as a phone that can't make one does. */
+export async function registerWithDeviceKey(srv, username, { displayName, deviceKey = newDeviceKey() } = {}) {
+  const res = await call(srv.base, 'POST', '/v1/auth/device/register', {
+    body: { username, displayName: displayName ?? username, deviceKey, deviceName: `${username}-phone`, platform: 'android' },
+  });
+  if (res.status !== 201) throw new Error(`device register failed: ${JSON.stringify(res.body)}`);
+  const u = new User(srv, res.body);
+  u.deviceKey = deviceKey;
+  return u;
 }
 
 export async function connectPair(a, b) {

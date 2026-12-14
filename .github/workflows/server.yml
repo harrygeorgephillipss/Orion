@@ -10,6 +10,7 @@ on:
 
 jobs:
   test:
+    name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,3 +25,40 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: node --version
       - run: npm test
+
+  worker:
+    # The same test suite against the Cloudflare build (worker.js + one SQLite
+    # Durable Object) running in workerd, Cloudflare's runtime, on this machine.
+    name: Cloudflare runtime (workerd)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install wrangler
+        run: npm install --no-audit --no-fund && npx wrangler --version
+      - name: Bundle check (what Cloudflare would deploy)
+        run: npx wrangler deploy --dry-run --outdir /tmp/bundle && ls -la /tmp/bundle
+      - name: Start the Worker locally
+        run: |
+          npx wrangler dev --port 8787 --ip 127.0.0.1 --var EPISTO_TEST_MODE:true --log-level warn > /tmp/wrangler.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8787/healthz > /tmp/health.json; then cat /tmp/health.json; echo; break; fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8787/healthz > /dev/null || { echo "Worker did not start"; cat /tmp/wrangler.log; exit 1; }
+          curl -s http://127.0.0.1:8787/.well-known/assetlinks.json; echo
+      - name: Server tests against the Worker
+        env:
+          EPISTO_TEST_WORKER_URL: http://127.0.0.1:8787
+        run: npm test
+      - name: Worker log
+        if: always()
+        run: tail -n 300 /tmp/wrangler.log || true

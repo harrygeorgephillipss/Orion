@@ -51,6 +51,17 @@ export function loadConfig(env = process.env, overrides = {}) {
     sessionTtlMs: Number(env.EPISTO_SESSION_TTL_DAYS || 90) * 86_400_000,
     challengeTtlMs: 5 * 60_000,
 
+    // Sign-up and sign-in with a device key when a phone can't use a passkey
+    // (auth/device-keys.js). On unless set to "false".
+    allowDeviceKeys: env.EPISTO_ALLOW_DEVICE_KEYS !== 'false',
+
+    // Largest upload the platform can take (Cloudflare: request size and
+    // Durable Object memory). Unset on Node: the per-purpose limits apply.
+    maxUploadBytes: Number(env.EPISTO_MAX_UPLOAD_MB || 0) * 1024 * 1024 || 0,
+
+    // Shown by /healthz so a deployment can be matched to a commit.
+    build: env.EPISTO_BUILD || '',
+
     // Development-only: lets clients send "dev-plain-v0" envelopes before the
     // MLS client is integrated. Must stay false in production.
     allowDevPlaintext: env.EPISTO_ALLOW_DEV_PLAINTEXT === 'true',

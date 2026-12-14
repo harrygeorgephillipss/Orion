@@ -101,7 +101,7 @@ describe('one-to-one messaging', () => {
     srv.advance(301_000);
     const early = await b.get(`/v1/conversations/${conv.id}/messages?after=${m.seq - 1}`);
     assert.equal(early.body.messages[0].ciphertext, null, 'hidden on read even before the retention job runs');
-    const stats = srv.retention();
+    const stats = await srv.retention();
     assert.ok(stats.messagesExpired >= 1);
     const list = await b.get(`/v1/conversations/${conv.id}/messages?after=${m.seq - 1}`);
     assert.equal(list.body.messages[0].ciphertext, null);

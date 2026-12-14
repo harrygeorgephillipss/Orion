@@ -1,12 +1,11 @@
-// Media blobs. Message attachments are encrypted on the device before upload
-// (application/octet-stream); the server stores and serves opaque bytes to
+// Media blobs. Message attachments are opaque bytes to the server
+// (application/octet-stream): encrypted on the device once the MLS client
+// ships; until then, in the development envelope, they are plain files the
+// server could read (the app says so). The server stores and serves them to
 // conversation members only. Story, avatar and Circle media are not E2EE and
 // are served only to people the corresponding audience rules allow.
-import fs from 'node:fs';
-import path from 'node:path';
-import crypto from 'node:crypto';
-import { pipeline } from 'node:stream/promises';
-import { Transform } from 'node:stream';
+// Storage is platform-specific (deps.media: files on Node, SQLite rows on
+// Cloudflare); everything here is shared.
 import { randomId } from '../lib/security.js';
 import { ApiError, badRequest, notFound } from '../lib/errors.js';
 import { audienceAllows, isBlockedEither, isCircleMember } from './graph.js';
@@ -68,74 +67,42 @@ export function canAccessMedia(db, viewerId, media, now) {
   }
 }
 
-export function deleteMediaFile(config, id) {
-  fs.rm(path.join(config.mediaDir, id), { force: true }, () => {});
-}
-
-export function registerMediaRoutes(router, { db, config }) {
-  fs.mkdirSync(config.mediaDir, { recursive: true });
-
+export function registerMediaRoutes(router, { db, config, media: store }) {
   router.post('/v1/media', async (ctx) => {
     const purpose = ctx.query.get('purpose');
-    if (!LIMITS[purpose]) throw badRequest('invalid_field', 'purpose must be message, story, avatar or circle', { field: 'purpose' });
-    const mime = String(ctx.req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const refuse = (err) => {
+      store.reject(ctx);
+      throw err;
+    };
+    if (!LIMITS[purpose]) refuse(badRequest('invalid_field', 'purpose must be message, story, avatar or circle', { field: 'purpose' }));
+    const limit = Math.min(LIMITS[purpose], config.maxUploadBytes || Infinity);
+    const mime = String(ctx.header('content-type') || '').split(';')[0].trim().toLowerCase();
     const allowed = purpose === 'message' ? ['application/octet-stream'] : PUBLIC_TYPES[purpose];
-    if (!allowed.includes(mime)) {
-      ctx.req.resume();
-      throw new ApiError(415, 'unsupported_media_type', `For ${purpose}, upload ${allowed.join(', ')}`);
-    }
-    const declared = Number(ctx.req.headers['content-length']);
-    if (!Number.isFinite(declared) || declared <= 0) {
-      ctx.req.resume();
-      throw new ApiError(411, 'length_required', 'Content-Length is required');
-    }
-    if (declared > LIMITS[purpose]) {
-      ctx.req.resume();
-      throw new ApiError(413, 'payload_too_large', `Maximum size for ${purpose} is ${LIMITS[purpose] / 1024 / 1024} MB`);
-    }
+    if (!allowed.includes(mime)) refuse(new ApiError(415, 'unsupported_media_type', `For ${purpose}, upload ${allowed.join(', ')}`));
+    const declared = Number(ctx.header('content-length'));
+    if (!Number.isFinite(declared) || declared <= 0) refuse(new ApiError(411, 'length_required', 'Content-Length is required'));
+    if (declared > limit) refuse(new ApiError(413, 'payload_too_large', `Maximum size for ${purpose} is ${Math.floor(limit / 1024 / 1024)} MB`));
 
     let conversationId = null;
     let circleId = null;
     if (purpose === 'message') {
       conversationId = ctx.query.get('conversationId');
       const m = conversationId && memberOf(db, conversationId, ctx.auth.accountId);
-      if (!m || m.state !== 'active') {
-        ctx.req.resume();
-        throw notFound('Conversation not found');
-      }
+      if (!m || m.state !== 'active') refuse(notFound('Conversation not found'));
     }
     if (purpose === 'circle') {
       circleId = ctx.query.get('circleId');
-      if (!circleId || !isCircleMember(db, circleId, ctx.auth.accountId)) {
-        ctx.req.resume();
-        throw notFound('Circle not found');
-      }
+      if (!circleId || !isCircleMember(db, circleId, ctx.auth.accountId)) refuse(notFound('Circle not found'));
     }
 
     const id = randomId();
-    const tmp = path.join(config.mediaDir, `${id}.part`);
-    const hash = crypto.createHash('sha256');
-    let size = 0;
-    let head = Buffer.alloc(0);
-    const meter = new Transform({
-      transform(chunk, _enc, cb) {
-        size += chunk.length;
-        if (size > LIMITS[purpose] || size > declared) return cb(new ApiError(413, 'payload_too_large', 'Upload larger than declared'));
-        if (head.length < 16) head = Buffer.concat([head, chunk.subarray(0, 16 - head.length)]);
-        hash.update(chunk);
-        cb(null, chunk);
+    const { size, sha256 } = await store.save(ctx, id, {
+      limit,
+      declared,
+      check: (head) => {
+        if (!sniffMatches(mime, Buffer.from(head))) throw new ApiError(415, 'content_mismatch', 'File contents do not match its type');
       },
     });
-    try {
-      await pipeline(ctx.req, meter, fs.createWriteStream(tmp, { mode: 0o600 }));
-      if (size !== declared) throw badRequest('incomplete_upload', 'Upload ended early');
-      if (!sniffMatches(mime, head)) throw new ApiError(415, 'content_mismatch', 'File contents do not match its type');
-      fs.renameSync(tmp, path.join(config.mediaDir, id));
-    } catch (e) {
-      fs.rm(tmp, { force: true }, () => {});
-      throw e;
-    }
-    const sha256 = hash.digest('hex');
     db.run(
       'INSERT INTO media (id, owner_id, purpose, conversation_id, circle_id, mime, size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id, ctx.auth.accountId, purpose, conversationId, circleId, mime, size, sha256, ctx.now,
@@ -146,19 +113,16 @@ export function registerMediaRoutes(router, { db, config }) {
   router.get('/v1/media/:id', async (ctx) => {
     const media = db.one('SELECT * FROM media WHERE id = ?', ctx.params.id);
     if (!media || !canAccessMedia(db, ctx.auth.accountId, media, ctx.now)) throw notFound('Media not found');
-    const file = path.join(config.mediaDir, media.id);
-    if (!fs.existsSync(file)) throw notFound('Media not found');
+    if (!store.exists(media.id)) throw notFound('Media not found');
     const inline = media.mime.startsWith('image/') || media.mime.startsWith('video/');
-    ctx.res.writeHead(200, {
+    return store.send(ctx, media.id, {
       'Content-Type': media.mime,
-      'Content-Length': media.size,
+      'Content-Length': String(media.size),
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; sandbox",
       'Content-Disposition': inline ? 'inline' : 'attachment',
       ETag: `"${media.sha256}"`,
     });
-    await pipeline(fs.createReadStream(file), ctx.res);
-    return { __streamed: true };
   });
 }

@@ -1,0 +1,33 @@
+// Cloudflare deployment of the EPISTO server (Workers free plan).
+// See docs/DEPLOYMENT.md → "Cloudflare (free, recommended)".
+//
+// The whole server runs in one SQLite Durable Object: accounts, messages and
+// media are stored there and survive deploys and restarts. Its address is
+// https://episto.<your-subdomain>.workers.dev; passkeys bind to that address
+// automatically (set EPISTO_RP_ID only to use a custom domain).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "episto",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "EPISTO", "class_name": "EpistoServer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EpistoServer"] }],
+  "vars": {
+    // SHA-256 of the certificate the EPISTO APK is signed with. It is public
+    // (anyone can read it from the APK); /.well-known/assetlinks.json lists it
+    // so Android lets the app use passkeys for this server.
+    "EPISTO_ANDROID_CERT_SHA256": "71:7E:51:E9:1C:9B:37:D7:68:F3:6A:31:63:AE:97:55:DF:7A:30:40:22:C8:82:CC:63:D5:FF:51:47:62:3E:08",
+    // The app has no MLS client yet, so messages use the development envelope:
+    // NOT end-to-end encrypted. The app shows this in every chat.
+    "EPISTO_ALLOW_DEV_PLAINTEXT": "true",
+    // Largest attachment, in MB (free plan requests stop at 100 MB).
+    "EPISTO_MAX_UPLOAD_MB": "50",
+    // Expired Stories, Notes, attachments and calls are cleared every 5 minutes.
+    "EPISTO_RETENTION_INTERVAL_MS": "300000",
+    "EPISTO_LOG_LEVEL": "info"
+  },
+  "observability": { "enabled": true }
+}

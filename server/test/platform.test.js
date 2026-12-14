@@ -1,6 +1,6 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, register, connectPair, openSocket, call, b64, cmid } from './helpers/harness.js';
+import { startServer, register, connectPair, openSocket, call, b64, cmid, workerMode } from './helpers/harness.js';
 import { verifyJwtHS256 } from '../src/lib/jwt.js';
 import { RING_TIMEOUT_MS } from '../src/features/calls.js';
 import { loadConfig } from '../src/config.js';
@@ -158,7 +158,7 @@ describe('EPISTO CONNECT call signalling', () => {
     test('unanswered calls become missed calls', async () => {
       const c = (await a.post('/v1/calls', { conversationId: conv.id, kind: 'voice' })).body.call;
       srv.advance(RING_TIMEOUT_MS + 1000);
-      srv.retention();
+      await srv.retention();
       const mine = (await b.get('/v1/calls/history')).body.calls.find((x) => x.id === c.id);
       assert.equal(mine.missed, true);
     });
@@ -235,7 +235,7 @@ describe('configuration', () => {
     assert.throws(() => loadConfig({ NODE_ENV: 'production', EPISTO_ALLOW_DEV_PLAINTEXT: 'true' }));
   });
 
-  test('forged X-Forwarded-For entries cannot dodge rate limits', async () => {
+  test('forged X-Forwarded-For entries cannot dodge rate limits', { skip: workerMode && 'Node proxy settings; Cloudflare sets the address itself' }, async () => {
     const s = await startServer({ trustProxy: true, rateLimitScale: 0.05 });
     try {
       const hit = (xff) => call(s.base, 'GET', '/u/someone', { headers: { 'x-forwarded-for': xff } });
@@ -247,7 +247,7 @@ describe('configuration', () => {
     }
   });
 
-  test('a client-IP header set by the proxy is used when configured', async () => {
+  test('a client-IP header set by the proxy is used when configured', { skip: workerMode && 'Node proxy settings; Cloudflare sets the address itself' }, async () => {
     const s = await startServer({ clientIpHeader: 'true-client-ip', rateLimitScale: 0.05 });
     try {
       const hit = (ip) => call(s.base, 'GET', '/u/someone', { headers: { 'true-client-ip': ip, 'x-forwarded-for': '192.0.2.1' } });

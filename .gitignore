@@ -1,6 +1,8 @@
 # Server
 server/node_modules/
 server/data/
+server/.wrangler/
+server/package-lock.json
 *.db
 *.db-wal
 *.db-shm
