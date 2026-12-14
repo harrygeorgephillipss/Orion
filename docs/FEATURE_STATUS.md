@@ -131,6 +131,8 @@ every screen and a note in every chat say so.
 |---|---|---|
 | Animated intro | Operational — emulator tested | Plays on first open; Settings → Play the intro again. Honors the system's "remove animations" setting. |
 | Dark and light themes | Operational | Monochrome design; presence is the only colour. |
+| Swipes and motion | Operational — widget tested; emulator tested with screenshots part way | Swipe left or right between Chats, Stories, Discover, Circles and Profile (a crossfade that follows the finger; tapping the tab bar crossfades too). Swipe right from anywhere on a screen to go back. Swipe a message right to reply. Pull a Story down to close it, or swipe sideways for the next person; sheets close by dragging them down. Tab icons pop when chosen; the tab bar has no background or line, and lists fade out above it; big titles fade as you scroll. Follows the phone's "remove animations" setting. |
+| Chat wallpaper | Operational — widget tested; emulator tested | Settings → Chat wallpaper: six of EPISTO's own (each with a dark and a light version) or a photo from the phone (kept as a copy at most 1400 px on EPISTO's storage, never sent), with a dimmer and soft focus. Shown behind Chats and every chat; the message box blurs it. |
 | Vault, Drafts, Memories | Not built | |
 | iOS | Not built | The Flutter code is cross-platform, but nothing has been configured or tested for iOS. |
 | Web client | Not built | |

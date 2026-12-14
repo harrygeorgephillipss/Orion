@@ -179,6 +179,37 @@ drive shot app-lock-on
 drive back
 drive back
 
+# 5c. A chat wallpaper: Settings → Chat wallpaper → Dusk, then Chats and a
+# chat with it behind them.
+step drive tapuntil "Settings" "Profile visible to"
+step drive scrollto "Chat wallpaper"
+step drive tapuntil "Chat wallpaper" "Your photo"
+step drive tap "Dusk"
+sleep 1
+drive shot wallpaper-chooser
+drive back
+drive back
+step drive tapuntil "Chats" "Night Readers"
+drive shot wallpaper-chats
+
+# 5d. Swipes, each caught half way: from Chats to Stories and back, a
+# message swiped to reply, and a swipe back out of the chat.
+step drive swipe "Night Readers" -0.55 swipe-tabs-half
+step drive wait "Add to your Story" 10
+drive shot swipe-tabs-stories
+step drive swipe "Add to your Story" 0.55
+step drive wait "Night Readers" 10
+step drive tapuntil "Meera Pillai" "Attach"
+step drive swipe "Sending the photos tonight" 0.3 swipe-reply-half
+step drive wait "Replying to" 10
+drive shot swipe-reply
+step drive tap "Cancel reply"
+drive hidekb
+# From the header (no message there to reply to).
+step drive swipeat 0.3 0.10 0.55 swipe-back-half
+step drive wait "Night Readers" 10
+drive shot swipe-back-done
+
 # 6. Close EPISTO completely and open it again: it opens locked, the PIN
 # opens it, and everything is still there.
 adb shell am force-stop "$PKG"

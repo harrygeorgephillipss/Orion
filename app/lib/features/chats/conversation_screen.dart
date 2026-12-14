@@ -1139,13 +1139,13 @@ class _ConversationScreenState extends State<ConversationScreen> {
                   valueListenable: _underHeader,
                   builder: (context, under, child) => ShaderMask(
                     blendMode: BlendMode.dstIn,
-                    shaderCallback: (r) => fadeEdges(r, topFrom: (header - 6) * under, top: 32 * under),
+                    shaderCallback: (r) => fadeEdges(r, topFrom: header * under, top: 40 * under),
                     child: child,
                   ),
                   child: ListView.builder(
               controller: _scroll,
               reverse: true,
-              padding: EdgeInsets.fromLTRB(EpSpace.m, EpSpace.m + header, EpSpace.m, EpSpace.s),
+              padding: EdgeInsets.fromLTRB(EpSpace.m, EpSpace.xl + header, EpSpace.m, EpSpace.s),
               itemCount: entries.length + 1,
               // Bubbles keep their state when messages are added below them.
               findChildIndexCallback: (key) {
@@ -1643,8 +1643,19 @@ class _VisualBubble extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     visual,
-                    if (saving && progress != null)
-                      Container(color: const Color(0x40000000), alignment: Alignment.center, child: UploadRing(progress: progress!)),
+                    // Saved: the ring and the shade fade away, leaving the photo.
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 360),
+                      switchOutCurve: Curves.easeIn,
+                      child: saving && progress != null
+                          ? Container(
+                              key: const ValueKey('saving'),
+                              color: const Color(0x40000000),
+                              alignment: Alignment.center,
+                              child: UploadRing(progress: progress!),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('saved')),
+                    ),
                     if (caption.isEmpty) Positioned(right: 6, bottom: 6, child: _Chip(child: overlayMeta)),
                   ],
                 ),

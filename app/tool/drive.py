@@ -18,6 +18,10 @@ that cannot find its target prints the visible labels and exits non-zero.
     tool/drive.py back                   press Back
     tool/drive.py hidekb                 hide the keyboard if it is showing
     tool/drive.py scrollto LABEL         scroll down until LABEL is on screen
+    tool/drive.py swipe LABEL DX [SHOT]  a finger from LABEL moving sideways DX of the screen's
+                                         width (negative: left), slowly; SHOT: a screenshot
+                                         taken half way, the finger still down
+    tool/drive.py swipeat FX FY DX [SHOT] the same from a point given as fractions of the screen
     tool/drive.py labels                 print every visible label
 """
 import base64
@@ -263,6 +267,34 @@ def main() -> int:
         print(f"Not found while scrolling: {label!r}")
         show_labels(dump())
         return 1
+    if cmd in ("swipe", "swipeat"):
+        w, h = screen()
+        if cmd == "swipeat":
+            x, y = int(float(rest[0]) * w), int(float(rest[1]) * h)
+            frac = float(rest[2])
+            name = rest[3] if len(rest) > 3 else None
+            what = f"{rest[0]},{rest[1]} of the screen"
+        else:
+            label, frac = rest[0], float(rest[1])
+            name = rest[2] if len(rest) > 2 else None
+            hit, nodes = find(label, 15)
+            if hit is None:
+                print(f"Not found: {label!r}")
+                show_labels(nodes)
+                return 1
+            hit = settled(label, hit)
+            x, y = hit[2]
+            what = repr(hit[0])
+        to = max(1, min(w - 1, int(x + frac * w)))
+        # One slow, steady swipe (1.6 s): the screenshot catches it part way.
+        p = subprocess.Popen(["adb", "shell", "input", "swipe", str(x), str(y), str(to), str(y), "1600"])
+        if name:
+            time.sleep(1.0)
+            shot(name)
+        p.wait(timeout=30)
+        print(f"Swiped from {what} at {x},{y} to {to},{y}")
+        time.sleep(1.2)
+        return 0
     if cmd == "labels":
         show_labels(dump())
         return 0
